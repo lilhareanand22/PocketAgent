@@ -1,0 +1,55 @@
+name: Verify
+
+on:
+  pull_request:[main]
+  push:
+    branches: [main]
+
+# A newer push to the same branch cancels the older run.
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify-all:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same JDK the pipeline was verified with locally. Robolectric on SDK 37 needs 21+.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      # Android SDK and licenses. AGP downloads platform 37 if it is missing.
+      - uses: android-actions/setup-android@v4
+
+      # Sets up Gradle, validates the wrapper jar, caches dependencies and build outputs.
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Robolectric downloads its Android jars into ~/.m2, which the Gradle cache does not cover.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+
+      # --continue reports every failing stage in one run, not just the first.
+      - name: Run verifyAll
+        run: ./gradlew verifyAll --continue
+
+      # If anything fails, keep the ktlint, detekt, test and lint reports.
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verify-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          retention-days: 7

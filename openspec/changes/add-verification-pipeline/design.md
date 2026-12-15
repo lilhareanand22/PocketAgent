@@ -118,7 +118,7 @@ The `home` feature works like this: `HomeViewModel` handles `HomeIntent.Load`, c
 
 ### D11. Robolectric for Compose unit tests
 
-Add `robolectric`, plus `ui-test-junit4` and `ui-test-manifest` as `testImplementation` (in addition to the existing `androidTest` and `debug` entries). Also set `testOptions.unitTests.isIncludeAndroidResources = true`. One test, `HomeScreenTest`, uses `createComposeRule()` with `@RunWith(AndroidJUnit4::class)` and `@Config(sdk = [...])`. The SDK level is pinned to the highest one Robolectric supports, because Robolectric may not support API 37 yet.
+Add `robolectric`, plus `ui-test-junit4` and `ui-test-manifest` as `testImplementation` (in addition to the existing `androidTest` and `debug` entries). Also set `testOptions.unitTests.isIncludeAndroidResources = true`. One test, `HomeScreenTest`, uses `createComposeRule()` with `@RunWith(AndroidJUnit4::class)` and `@Config(sdk = [...])`. The SDK level is pinned to the highest one Robolectric supports. Phase 0 confirmed that Robolectric 4.18.1 supports API 37, so the pin is `sdk = [37]`. `espresso-core` 3.7.0 must also be on the unit-test classpath (see Phase 0 Results).
 
 ### D12. Android Lint policy
 
@@ -137,6 +137,24 @@ In `android { lint { ... } }`: `abortOnError = true`, `warningsAsErrors = false`
 
 Each phase in the proposal leaves `verifyAll` green. To roll back any phase, revert that phase's commits. The only "migration" in the source is moving `Greeting` out of `MainActivity.kt` into `presentation/home/` (Phase 4), and nothing outside the app depends on it.
 
+## Phase 0 Results: Chosen Versions
+
+Verified on Gradle 9.6, AGP 9.5.3 built-in Kotlin, Kotlin 2.2.10, JDK 25, with the configuration cache on. No fallback was needed.
+
+| Tool | Choice | Fallback (not needed) | Evidence |
+|------|--------|-----------------------|----------|
+| ktlint-gradle | `org.jlleitschuh.gradle.ktlint` **15.0.1**, ktlint engine pinned to **1.8.0** via `ktlint { version.set("1.8.0") }` (plugin default is 1.5.0) | Spotless + ktlint (D4) | `ktlintCheck` failed on a misformatted line and named `MainActivity.kt:16`. It covers the main, test and androidTest source sets plus `*.gradle.kts` (`ktlintKotlinScriptCheck`). |
+| detekt | `dev.detekt` **2.0.0-alpha.8** | 1.23.8 with explicit `source.setFrom(...)` (D5) | `:app:detekt` reported `CyclomaticComplexMethod` (complexity 26 > 14) on a spike function. It scans `src/main` and `src/test` without extra configuration. |
+| Robolectric | **4.18.1**, `@Config(sdk = [37])` | lower SDK pin (D11) | A Compose test passed on SDK 37 (Android 17 jar) and failed when its expected text was changed. |
+| Espresso (unit tests) | `espresso-core` **3.7.0** as `testImplementation` | – | Required: Compose `ui-test` brings in `espresso-core:3.5.0` transitively, which calls the removed `InputManager.getInstance()` and crashes on SDK 37. |
+| Konsist | **0.18.1** | – | `scopeFromProduction()` sees only production sources. |
+
+Findings that affect later phases:
+
+- **Konsist passes on empty selections by default.** `assertTrue { false }` on an empty list passes. `assertTrue(strict = true)` fails, but with a generic "Declaration list is empty" message that doesn't name the rule. The `requireNotEmpty(selection, ruleName)` guard in D10 is therefore **required**, not just documentation.
+- With default settings, both ktlint and detekt flag PascalCase Composables (`Greeting`, `PocketAgentTheme`) and missing final newlines in the starter code. The Phase 2 `.editorconfig` / `detekt.yml` overrides and the format pass (task 3.2) are needed for a green run.
+- Each tool reused its configuration-cache entry on the second run, with no problems reported.
+
 ## Open Questions
 
-- Exact plugin and library versions (ktlint-gradle or Spotless, detekt 2.x or 1.23.x, Robolectric, Konsist). Phase 0 settles these. They don't change the specs or the task breakdown.
+- None. Versions were settled in Phase 0 (see above).
