@@ -1,0 +1,142 @@
+# =========================================================
+# Android / Gradle build output
+# =========================================================
+/build
+**/build/
+/captures
+.externalNativeBuild
+.cxx
+.gradle/
+.kotlin/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+output-metadata.json
+
+# =========================================================
+# IDE (Android Studio / IntelliJ / VS Code)
+# =========================================================
+*.iml
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+/.idea/deploymentTargetSelector.xml
+/.idea/shelf
+/.idea/dictionaries
+/.idea/tasks.xml
+/.idea/usage.statistics.xml
+/.idea/aiAssistant*
+/.idea/studiobot*
+/.idea/gemini*
+.vscode/
+*.swp
+*~
+
+# =========================================================
+# OS files
+# =========================================================
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# =========================================================
+# Sensitive files - NEVER commit these
+# =========================================================
+# Local SDK paths / machine-specific config
+local.properties
+
+# Secrets & environment variables
+.env
+.env.*
+!.env.example
+secrets.properties
+secret.properties
+secrets.json
+apikeys.properties
+keystore.properties
+signing.properties
+*.secrets
+
+# Signing keys / keystores
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.crt
+
+# Firebase / Google services configs
+google-services.json
+GoogleService-Info.plist
+**/google-services.json
+service-account*.json
+*-service-account.json
+credentials.json
+client_secret*.json
+
+# Play Store publishing credentials
+play-store-credentials.json
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots
+fastlane/test_output
+
+# Logs & crash dumps
+*.log
+*.hprof
+logs/
+
+# =========================================================
+# AI agent files, ideas & execution plans (local only)
+# =========================================================
+# Claude Code
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+**/CLAUDE.md
+
+# Gemini / Studio Bot / Cursor / Copilot / other agents
+.gemini/
+GEMINI.md
+AGENTS.md
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.aider*
+.continue/
+.codeium/
+.github/copilot-instructions.md
+
+# Agent-generated migration / analysis artifacts
+.agent/
+.agents/
+agent/
+migration_artifacts/
+
+# Ideas, plans, notes, TODO drafts
+ideas/
+plans/
+notes/
+docs/private/
+IDEA*.md
+IDEAS*.md
+PLAN*.md
+*_PLAN.md
+*_plan.md
+*-plan.md
+EXECUTION*.md
+*execution_plan*
+*implementation_plan*
+ROADMAP.local.md
+TODO.local.md
+NOTES.md
+scratch/
+*.scratch.*
