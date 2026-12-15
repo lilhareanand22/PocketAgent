@@ -1,3 +1,29 @@
 <resources>
     <string name="app_name">PocketAgent</string>
+
+    <!-- Bottom navigation labels (kept short so all five fit). -->
+    <string name="nav_chat">Chat</string>
+    <string name="nav_agent">Agent</string>
+    <string name="nav_structured">Structured</string>
+    <string name="nav_guardrails">Guardrails</string>
+    <string name="nav_evaluation">Eval Lab</string>
+
+    <!-- Placeholder screens (replaced as each phase is implemented). -->
+    <string name="placeholder_coming_in_phase">Coming in Phase %1$d</string>
+
+    <string name="chat_title">AI Chat</string>
+    <string name="chat_description">Send prompts to an OpenAI model and watch the reply stream in, token by token.</string>
+    <string name="chat_input_label">Your message</string>
+
+    <string name="agent_title">AI Agent</string>
+    <string name="agent_description">Let the model call registered Kotlin tools that fetch products and users from DummyJSON.</string>
+
+    <string name="structured_title">Structured Output</string>
+    <string name="structured_description">Ask for JSON that matches a schema and parse it into Kotlin data classes.</string>
+
+    <string name="guardrails_title">AI Guardrails</string>
+    <string name="guardrails_description">Validate prompts and tool calls, block prompt injection, and confirm sensitive actions.</string>
+
+    <string name="evaluation_title">AI Evaluation Lab</string>
+    <string name="evaluation_description">Run predefined test cases against the agent and see PASS / FAIL results.</string>
 </resources>

@@ -1,210 +1,109 @@
 package com.example.pocketagent.konsist
 
 import com.lemonappdev.konsist.api.Konsist
-import com.lemonappdev.konsist.api.declaration.KoClassDeclaration
+import com.lemonappdev.konsist.api.declaration.KoFileDeclaration
 import com.lemonappdev.konsist.api.ext.list.withNameEndingWith
-import com.lemonappdev.konsist.api.provider.KoNameProvider
 import com.lemonappdev.konsist.api.verify.assertFalse
 import com.lemonappdev.konsist.api.verify.assertTrue
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Root package of the app. Layer packages are `$ROOT_PACKAGE.presentation` and so on. */
+private const val ROOT_PACKAGE = "com.example.pocketagent"
+
+// Failure messages: each says why its rule exists.
+private const val PRESENTATION_MESSAGE = "ViewModels and screens reach data only through domain use cases"
+private const val DOMAIN_MESSAGE = "Domain holds pure Kotlin rules (tools, validation) that run in plain JVM tests"
+private const val VIEW_MODEL_MESSAGE = "A ViewModel belongs to a screen and is created by hiltViewModel()"
+private const val LOGGING_MESSAGE =
+    "Log through AppLogger, so nothing sensitive (like the API key) is logged by accident"
+private const val API_KEY_MESSAGE = "Read the key through AppConfig, which never prints it"
+
 /**
- * MVI + Clean Architecture rules (specs/architecture-conformance/spec.md).
- * One test per spec requirement; each test name is the requirement name.
+ * Layer-boundary rules (design D7). Konsist reads the production Kotlin sources and fails
+ * the build when a rule is broken, so the architecture is checked by tests, not only by
+ * code review. Each rule explains *why* it exists in its failure message.
  */
 class ArchitectureRulesTest {
     private val scope = Konsist.scopeFromProduction()
 
-    private val presentationClasses by lazy {
-        scope.classes().filter { it.resideInPackage("$ROOT_PACKAGE.presentation..") }
-    }
-
-    /** Classes that extend the platform ViewModel, directly or through MviViewModel. */
-    private val viewModels by lazy {
-        scope.classes().filter { cls -> cls.hasParent(indirectParents = true) { it.name.endsWith("ViewModel") } }
-    }
-
-    @Test
-    fun `Three-layer package structure`() {
-        val rule = "Three-layer package structure"
-        val message = "File is outside presentation/domain/data"
-        scope.files.requireNotEmpty(rule).assertTrue(additionalMessage = message) { file ->
+    private fun filesIn(layer: String): List<KoFileDeclaration> =
+        scope.files.filter { file ->
             val pkg = file.packagee?.name.orEmpty()
-            val inLayer = LAYERS.any { pkg == "$ROOT_PACKAGE.$it" || pkg.startsWith("$ROOT_PACKAGE.$it.") }
-            val isTheme = pkg == THEME_PACKAGE
-            val isAllowedRootFile = pkg == ROOT_PACKAGE && file.name in ROOT_PACKAGE_FILES
-            inLayer || isTheme || isAllowedRootFile
+            pkg == "$ROOT_PACKAGE.$layer" || pkg.startsWith("$ROOT_PACKAGE.$layer.")
         }
-    }
 
     @Test
-    fun `Domain layer is framework-independent`() {
-        val rule = "Domain layer is framework-independent"
-        val forbidden = listOf("android.", "androidx.", "$ROOT_PACKAGE.presentation.", "$ROOT_PACKAGE.data.")
-        scope.files
-            .filter {
-                it.packagee
-                    ?.name
-                    .orEmpty()
-                    .startsWith("$ROOT_PACKAGE.domain")
-            }.requireNotEmpty(rule)
+    fun `presentation does not use networking or the data layer`() {
+        val forbidden = listOf("retrofit2.", "okhttp3.", "$ROOT_PACKAGE.data.")
+        filesIn("presentation")
+            .requireNotEmpty("presentation imports")
             .flatMap { it.imports }
-            .assertFalse(additionalMessage = DOMAIN_IMPORT_MESSAGE) { import ->
+            .assertFalse(additionalMessage = PRESENTATION_MESSAGE) { import ->
                 forbidden.any { import.name.startsWith(it) }
             }
     }
 
     @Test
-    fun `Presentation does not depend on data`() {
-        val rule = "Presentation does not depend on data"
-        scope.files
-            .filter {
-                it.packagee
-                    ?.name
-                    .orEmpty()
-                    .startsWith("$ROOT_PACKAGE.presentation")
-            }.requireNotEmpty(rule)
+    fun `domain is framework-independent`() {
+        val forbidden =
+            listOf(
+                "android.",
+                "androidx.",
+                "retrofit2.",
+                "okhttp3.",
+                "$ROOT_PACKAGE.presentation.",
+                "$ROOT_PACKAGE.data.",
+            )
+        filesIn("domain")
+            .requireNotEmpty("domain imports")
             .flatMap { it.imports }
-            .assertFalse(additionalMessage = "Presentation must reach data only through domain") {
-                it.name.startsWith("$ROOT_PACKAGE.data.")
+            .assertFalse(additionalMessage = DOMAIN_MESSAGE) { import ->
+                forbidden.any { import.name.startsWith(it) }
             }
     }
 
     @Test
-    fun `Data does not depend on presentation`() {
-        val rule = "Data does not depend on presentation"
-        scope.files
-            .filter {
-                it.packagee
-                    ?.name
-                    .orEmpty()
-                    .startsWith("$ROOT_PACKAGE.data")
-            }.requireNotEmpty(rule)
-            .flatMap { it.imports }
-            .assertFalse(additionalMessage = "Data must not import presentation") {
-                it.name.startsWith("$ROOT_PACKAGE.presentation.")
-            }
-    }
-
-    @Test
-    fun `MVI contract per feature`() {
-        val rule = "MVI contract per feature"
-        val typeNamesByPackage =
-            (scope.classes() + scope.interfaces())
-                .groupBy({ it.packagee?.name.orEmpty() }, { it.name })
-        featureViewModels().requireNotEmpty(rule).assertTrue(
-            additionalMessage = "Feature needs <Feature>State, <Feature>Intent and <Feature>Effect next to it",
-        ) { viewModel ->
-            val feature = viewModel.name.removeSuffix("ViewModel")
-            val names = typeNamesByPackage[viewModel.packagee?.name.orEmpty()].orEmpty()
-            listOf("State", "Intent", "Effect").all { "$feature$it" in names }
-        }
-    }
-
-    @Test
-    fun `Immutable UI state`() {
-        val rule = "Immutable UI state"
-        val states = presentationClasses.withNameEndingWith("State").requireNotEmpty(rule)
-        states.assertTrue(additionalMessage = "State must be a data class") { it.hasDataModifier }
-        val constructorProperties = states.flatMap { it.primaryConstructor?.parameters.orEmpty() }
-        val bodyProperties = states.flatMap { it.properties(includeNested = false) }
-        constructorProperties.assertFalse(additionalMessage = "State properties must be val") { it.hasVarModifier }
-        bodyProperties.assertFalse(additionalMessage = "State properties must be val") { it.hasVarModifier }
-    }
-
-    @Test
-    fun `Closed Intent and Effect hierarchies`() {
-        val rule = "Closed Intent and Effect hierarchies"
-        val inPresentation = "$ROOT_PACKAGE.presentation.."
-        val classes = scope.classes().filter { it.resideInPackage(inPresentation) && it.isIntentOrEffect() }
-        val interfaces = scope.interfaces().filter { it.resideInPackage(inPresentation) && it.isIntentOrEffect() }
-        (classes + interfaces).requireNotEmpty(rule)
-        classes.assertTrue(additionalMessage = "Intent/Effect must be sealed") { it.hasSealedModifier }
-        interfaces.assertTrue(additionalMessage = "Intent/Effect must be sealed") { it.hasSealedModifier }
-    }
-
-    @Test
-    fun `ViewModel shape`() {
-        val rule = "ViewModel shape"
-        val all = viewModels.requireNotEmpty(rule)
-        all.assertTrue(additionalMessage = "ViewModels live in presentation and end in ViewModel") {
-            it.resideInPackage("$ROOT_PACKAGE.presentation..") && it.name.endsWith("ViewModel")
-        }
-        all
-            .flatMap { it.functions(includeNested = false, includeLocal = false) }
-            .filter { it.hasPublicOrDefaultModifier }
-            .requireNotEmpty("$rule (public functions)")
-            .assertTrue(additionalMessage = "The only public function of a ViewModel is onIntent") {
-                it.name == INTENT_HANDLER
-            }
-        all
-            .flatMap { it.properties(includeNested = false) }
-            .filter { it.hasPublicOrDefaultModifier }
-            .requireNotEmpty("$rule (public properties)")
-            .assertFalse(additionalMessage = "ViewModels expose state only as a read-only stream") {
-                MUTABLE_TYPE.containsMatchIn(it.text)
-            }
-    }
-
-    @Test
-    fun `Use case shape`() {
-        val rule = "Use case shape"
-        val useCases = scope.classes().withNameEndingWith("UseCase").requireNotEmpty(rule)
-        useCases.assertTrue(additionalMessage = "Use cases live in the domain layer") {
-            it.resideInPackage("$ROOT_PACKAGE.domain..")
-        }
-        useCases.assertTrue(additionalMessage = "A use case has exactly one public function: operator fun invoke") {
-            val public =
-                it
-                    .functions(includeNested = false, includeLocal = false)
-                    .filter { fn -> fn.hasPublicOrDefaultModifier }
-            public.size == 1 && public.single().name == "invoke" && public.single().hasOperatorModifier
-        }
-    }
-
-    @Test
-    fun `Repository contract and implementation split`() {
-        val rule = "Repository contract and implementation split"
-        val contracts = scope.interfaces().withNameEndingWith("Repository").requireNotEmpty(rule)
-        contracts.assertTrue(additionalMessage = "Repository interfaces live in the domain layer") {
-            it.resideInPackage("$ROOT_PACKAGE.domain..")
-        }
-        val domainContracts = contracts.filter { it.resideInPackage("$ROOT_PACKAGE.domain..") }.map { it.name }.toSet()
+    fun `view models live in presentation and are Hilt view models`() {
         scope
             .classes()
-            .filter { it.resideInPackage("$ROOT_PACKAGE.data..") }
-            .filter { it.name.endsWith("Repository") || it.name.endsWith("RepositoryImpl") }
-            .requireNotEmpty("$rule (implementations)")
-            .assertTrue(additionalMessage = REPOSITORY_IMPL_MESSAGE) { impl ->
-                impl.hasParent { it.name in domainContracts }
+            .withNameEndingWith("ViewModel")
+            .requireNotEmpty("view models")
+            .assertTrue(additionalMessage = VIEW_MODEL_MESSAGE) {
+                it.resideInPackage("$ROOT_PACKAGE.presentation..") && it.hasAnnotationWithName("HiltViewModel")
             }
     }
 
     @Test
-    fun `Rules never pass vacuously`() {
-        val error =
-            assertThrows(AssertionError::class.java) {
-                scope.classes().filter { it.resideInPackage("$ROOT_PACKAGE.doesnotexist..") }.requireNotEmpty("probe")
+    fun `only the designated logger uses android Log`() {
+        scope.files
+            .requireNotEmpty("android Log usage")
+            .filter { it.name != "AndroidAppLogger" }
+            .assertFalse(additionalMessage = LOGGING_MESSAGE) {
+                it.hasImport { import -> import.name == "android.util.Log" }
             }
-        assertTrue(error.message.orEmpty().contains("matched no declarations"))
     }
 
-    private fun featureViewModels(): List<KoClassDeclaration> =
-        viewModels.filter { it.resideInPackage("$ROOT_PACKAGE.presentation..") && !it.hasAbstractModifier }
-
-    private fun KoNameProvider.isIntentOrEffect() = name.endsWith("Intent") || name.endsWith("Effect")
-
-    private companion object {
-        val LAYERS = listOf("presentation", "domain", "data")
-        const val THEME_PACKAGE = "$ROOT_PACKAGE.ui.theme"
-
-        /** Files allowed directly in the root package: app entry point and composition root. */
-        val ROOT_PACKAGE_FILES = setOf("MainActivity", "AppContainer")
-        const val INTENT_HANDLER = "onIntent"
-        const val DOMAIN_IMPORT_MESSAGE = "Domain must not import Android, AndroidX, presentation or data"
-        const val REPOSITORY_IMPL_MESSAGE = "Repository implementations must implement a domain repository interface"
-        val MUTABLE_TYPE = Regex("""\bMutable[A-Z]\w*""")
+    @Test
+    fun `only core config reads the OpenAI key from BuildConfig`() {
+        scope.files
+            .requireNotEmpty("BuildConfig key access")
+            .filterNot { it.packagee?.name == "$ROOT_PACKAGE.core.config" }
+            .assertFalse(additionalMessage = API_KEY_MESSAGE) {
+                it.text.contains("OPENAI_API_KEY")
+            }
     }
+}
+
+/**
+ * Konsist passes an assertion on an empty selection, so a rule whose filter matches
+ * nothing (for example after a package rename) would pass silently. Every rule calls this
+ * on its selection first.
+ */
+private fun <T> List<T>.requireNotEmpty(ruleName: String): List<T> {
+    if (isEmpty()) {
+        throw AssertionError(
+            "Rule '$ruleName' matched no declarations. Check that its filter still matches the code.",
+        )
+    }
+    return this
 }

@@ -1,5 +1,4 @@
 # detekt overrides on top of the default config (buildUponDefaultConfig = true).
-# See openspec/changes/add-verification-pipeline/design.md, decision D5.
 
 naming:
   FunctionNaming:
@@ -16,4 +15,4 @@ style:
     # `val Purple80 = Color(0xFFD0BCFF)` and similar named constants are fine.
     ignorePropertyDeclaration: true
     # Theme files are made of color and dimension literals.
-    excludes: ['**/ui/theme/**', '**/test/**', '**/androidTest/**']
+    excludes: ['**/presentation/theme/**', '**/test/**', '**/androidTest/**']

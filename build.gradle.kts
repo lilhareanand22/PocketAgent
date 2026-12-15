@@ -2,11 +2,14 @@
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ktlint) apply false
     alias(libs.plugins.detekt) apply false
+    alias(libs.plugins.hilt) apply false
+    alias(libs.plugins.ksp) apply false
 }
 
-// Verification pipeline (see openspec/changes/add-verification-pipeline/design.md).
+// Verification pipeline.
 // `verifyAll` only declares WHICH stages run (dependsOn). Their ORDER is set with
 // mustRunAfter in app/build.gradle.kts (design D1).
 
