@@ -1,7 +1,8 @@
 name: Verify
 
 on:
-  pull_request:[main]
+  pull_request:
+   branches: [main]
   push:
     branches: [main]
 
