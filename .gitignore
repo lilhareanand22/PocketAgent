@@ -118,7 +118,7 @@ AGENTS.md
 # Agent-generated migration / analysis artifacts
 .agent/
 .agents/
-agent/
+/agent/
 migration_artifacts/
 
 # Ideas, plans, notes, TODO drafts

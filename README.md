@@ -1,5 +1,285 @@
 # PocketAgent
 
+PocketAgent is a small native Android app for learning how to build **LLMs and AI agents** into an Android app with Kotlin and Jetpack Compose. It is an educational demo, not a production app.
+
+It talks to the **OpenAI API** directly from the device (no custom backend) and uses **[DummyJSON](https://dummyjson.com)** as a mock business API. Five bottom-navigation tabs each teach one concept:
+
+| Tab | Demo | Phase |
+|-----|------|-------|
+| Chat | Basic LLM chat, then streaming replies (server-sent events + Flow) | 2-3 |
+| Agent | Function / tool calling against DummyJSON products and users | 4 |
+| Structured | JSON-schema structured output parsed with kotlinx-serialization | 5 |
+| Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions | 6 |
+| Eval Lab | Predefined evaluation cases with PASS / FAIL results | 7 |
+
+The app is built one phase at a time (full plan: **[docs/roadmap.md](docs/roadmap.md)**). **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2 (current)** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)).
+
+## Setup
+
+**Requirements:** Android Studio (recent stable), JDK 25 (the same as CI), and the Android SDK with **platform 37.1** (Compose 1.13 needs `compileSdk` 37.1; `targetSdk` is 37).
+
+1. Clone the repository and open it in Android Studio.
+2. Add your OpenAI settings to `local.properties` in the project root. Android Studio creates the file with `sdk.dir`; add the two keys below:
+
+   ```properties
+   sdk.dir=/path/to/Android/sdk
+   # Required from Phase 2 on. Create a key at https://platform.openai.com/api-keys
+   OPENAI_API_KEY=sk-...
+   # Optional. Defaults to gpt-5-mini when not set.
+   OPENAI_MODEL=gpt-5-mini
+   ```
+
+3. Build and run the `app` configuration, or from the command line:
+
+   ```sh
+   ./gradlew :app:assembleDebug
+   ```
+
+The app builds and runs without a key. Features that call OpenAI explain that the key is missing instead of crashing.
+
+### How the key reaches the app
+
+`app/build.gradle.kts` reads `OPENAI_API_KEY` and `OPENAI_MODEL` from `local.properties` and turns them into `BuildConfig` fields. Only `core/config/ConfigModule` reads those fields; everything else gets an `AppConfig` from Hilt. `AppConfig.toString()` prints the key only as `<present>` or `<missing>`, so logging the config never leaks it, and a Konsist rule fails the build if any other file mentions `OPENAI_API_KEY`.
+
+`local.properties` is listed in `.gitignore`. **Never commit it, and never paste your key into source files.**
+
+> **Security warning: this is not production-grade key security.**
+> Anything compiled into `BuildConfig` ends up inside the APK, and anyone with the APK can extract it (code obfuscation does not stop this). That is acceptable only for a local learning project with your own key. A production app should never ship a provider key: the app calls **your own backend**, which holds the key, authenticates the user, and forwards requests to OpenAI with rate limits and usage controls.
+
+## Architecture
+
+**MVVM + Clean Architecture** in a single `:app` module, with the layers as packages under `app/src/main/java/com/example/pocketagent/`:
+
+```
+com.example.pocketagent
+ +-- PocketAgentApplication   @HiltAndroidApp: Hilt's app-level container
+ +-- MainActivity             @AndroidEntryPoint: shows PocketAgentApp inside PocketAgentTheme
+ +-- core/
+ |    +-- config/             AppConfig (key, model, base URLs) + ConfigModule (the only BuildConfig reader)
+ |    +-- network/            NetworkModule, OkHttp clients and timeouts, OpenAiAuthInterceptor, HTTP logging
+ |    +-- common/             shared helpers (when needed)
+ +-- domain/                  pure Kotlin: models, repository interfaces, use cases, tools
+ |    +-- logging/            AppLogger (interface)
+ |    +-- model/              ChatMessage, ChatRole, AiError, AiResult, ChatPrompts
+ |    +-- repository/         AIRepository (interface)
+ |    +-- usecase/            SendChatMessageUseCase, IsAiConfiguredUseCase
+ +-- data/                    implementations of domain interfaces: remote APIs, repositories
+ |    +-- di/                 DataModule (Hilt bindings)
+ |    +-- logging/            AndroidAppLogger (the only user of android.util.Log)
+ |    +-- remote/openai/      OpenAiApi (Retrofit), Chat Completions DTOs, OpenAiErrorMapper
+ |    +-- repository/         AIRepositoryImpl
+ +-- presentation/
+      +-- navigation/         routes, TopLevelDestination, PocketAgentNavHost, PocketAgentApp (Scaffold + bottom bar)
+      +-- components/         shared composables (PlaceholderContent)
+      +-- theme/              Material 3 theme: light/dark, dynamic color on Android 12+
+      +-- chat/ agent/ structuredoutput/ guardrails/ evaluation/
+                              one package per tab: XxxScreen, XxxViewModel, XxxUiState
+```
+
+Dependency direction. Arrows point at what a layer may import:
+
+```
+  presentation ----> domain <---- data
+        |                           |
+        +--------> core <-----------+
+```
+
+### MVVM in one screen
+
+1. `ChatViewModel` (`@HiltViewModel`) owns a private `MutableStateFlow<ChatUiState>` and exposes it read-only as `uiState: StateFlow<ChatUiState>`.
+2. The stateful `ChatScreen()` gets the ViewModel with `hiltViewModel()`, collects the state with `collectAsStateWithLifecycle()`, and passes it to the stateless `ChatScreen(uiState, onInputChange, onSend, onRetry, onDismissError, onClear)`.
+3. A user action calls an ordinary ViewModel function (`onInputChange(text)`, `sendMessage()`, ...), which updates the state with `update { it.copy(...) }`.
+4. Compose redraws whatever reads the changed state.
+
+To add a feature `foo`, create `presentation/foo/` with `FooUiState` (an immutable data class), `FooViewModel` and the two `FooScreen` overloads. Add a route object to `Routes.kt` and a `composable<FooRoute>` entry to `PocketAgentNavHost`.
+
+### Navigation
+
+Routes are `@Serializable` objects (type-safe Navigation Compose). Tapping a tab calls `navigate(route) { popUpTo(start) { saveState = true }; launchSingleTop = true; restoreState = true }`, so:
+
+- Back from any tab returns to Chat, and Back on Chat leaves the app.
+- Tapping the current tab again does not stack a duplicate screen.
+- Each tab keeps its state (its ViewModel is scoped to its back-stack entry) when you switch away and back.
+
+### Enforced architecture rules
+
+`app/src/test/java/com/example/pocketagent/konsist/ArchitectureRulesTest.kt` checks these rules in the unit-test stage of `verifyAll`:
+
+| Rule | What fails it |
+|------|---------------|
+| Presentation does not use networking or the data layer | A `presentation` file importing `retrofit2.*`, `okhttp3.*` or `data` |
+| Domain is framework-independent | A `domain` file importing `android.*`, `androidx.*`, `retrofit2.*`, `okhttp3.*`, `presentation` or `data` |
+| View models live in presentation and are Hilt view models | A `*ViewModel` class outside `presentation`, or without `@HiltViewModel` |
+| Only the designated logger uses android Log | Any file other than `AndroidAppLogger` importing `android.util.Log` |
+| Only core config reads the OpenAI key from BuildConfig | Any file outside `core/config` mentioning `OPENAI_API_KEY` (comments included) |
+| Retrofit and OkHttp are used only in data and core network | Any file outside `data` and `core/network` importing `retrofit2.*` or `okhttp3.*` (this includes `okhttp3.sse.*`, the streaming library) |
+| View models do not import core network | A file declaring a `*ViewModel` that imports `core.network` |
+
+Every rule also fails if its filter matches nothing, so a renamed package can't silently switch a rule off.
+
+```sh
+./gradlew :app:testDebugUnitTest --tests "*ArchitectureRulesTest"
+```
+
+## AI Chat
+
+The Chat tab sends your prompt to OpenAI's **Chat Completions API** (`POST https://api.openai.com/v1/chat/completions`) and shows the reply. History lasts for the current app session only.
+
+For a walkthrough of the code and 10 interview questions with answers, see the phase guide **[docs/phase-2-ai-chat.md](docs/phase-2-ai-chat.md)**.
+
+### Request flow
+
+```
+ChatScreen ──sendMessage()──> ChatViewModel                       presentation
+                                 │ messages (user + assistant, no system message)
+                                 v
+                          SendChatMessageUseCase                  domain
+                                 │ [system] + messages
+                                 v
+                          AIRepository ──> AIRepositoryImpl       data
+                                 │ ChatMessage -> MessageDto, model, max_completion_tokens
+                                 v
+                          OpenAiApi (Retrofit, suspend)
+                                 │ OkHttp: OpenAiAuthInterceptor adds the Bearer key,
+                                 │         debug builds log (key redacted)
+                                 v
+                          api.openai.com
+                                 │ ChatCompletionResponse, or an exception
+                                 v
+       AiResult.Success(reply)  or  AiResult.Failure(AiError)  ──> ChatUiState
+```
+
+Nothing above `AIRepositoryImpl` sees HTTP, JSON or an exception: every outcome is an `AiResult`, and `when (result)` must handle both cases. The one exception that is never caught is `CancellationException`, so Clear really stops a pending request.
+
+The repository does not use `withContext(Dispatchers.IO)`: Retrofit's `suspend` functions already run the call on OkHttp's threads and only suspend the caller while waiting.
+
+### Message roles and resent history
+
+Each message has a role: `system` (the app's instructions, `ChatPrompts.SYSTEM`), `user` (what you typed) or `assistant` (the model's reply). The API is **stateless**: it remembers nothing between calls. So every request resends the system message followed by the whole conversation in order, and that is how the model can answer a follow-up like "give an example". `ChatViewModel` keeps the visible messages; `SendChatMessageUseCase` adds the system message in front of them on every call, so it is never stored or shown.
+
+### Reasoning-model parameters
+
+The default model, `gpt-5-mini`, is a **reasoning model**: it "thinks" in hidden reasoning tokens before writing the answer. Two consequences show up in the request (`ChatCompletionRequest`):
+
+- No `temperature` is sent. Reasoning models reject any value except the default.
+- The limit is `max_completion_tokens` (4096, `AIRepositoryImpl.MAX_COMPLETION_TOKENS`), not the older `max_tokens`, because it covers the hidden reasoning tokens as well as the visible reply.
+
+Replies can take tens of seconds, so the OpenAI client allows 60 s to read and 90 s for the whole call (`NetworkTimeouts`), and the screen shows "Thinking…" meanwhile.
+
+### `finish_reason` and `usage`
+
+Each choice in the response has a `finish_reason`: `stop` when the model finished, `length` when it hit `max_completion_tokens`. If a reply has no text, the app shows "The reply could not be used." with the reason, for example `(length)`, which usually means the reasoning used up the token budget. `usage` (prompt, completion and total tokens, which is what you are billed for) is parsed into `UsageDto` but not shown in the UI yet.
+
+### Errors
+
+`OpenAiErrorMapper` turns every failure into one `AiError`, and the Chat screen shows a plain-language message for each:
+
+| Error | Cause | What it means / what to do | Retry |
+|-------|-------|----------------------------|-------|
+| `MissingApiKey` | `OPENAI_API_KEY` is missing or blank; no request is made | Add the key to `local.properties` and rebuild | No |
+| `InvalidApiKey` | HTTP 401 | The key was rejected: check it | No |
+| `RateLimited` | HTTP 429, any code except `insufficient_quota` | Too many requests or tokens per minute: wait and retry | Yes |
+| `QuotaExceeded` | HTTP 429 with code `insufficient_quota` | The account has no credit: retrying does not help until you add some | Yes |
+| `Timeout` | A connect, read or write timeout, or the 90 s call timeout | The model was too slow: try again | Yes |
+| `NoNetwork` | Any other `IOException` (offline, DNS failure, refused connection) | Check the connection, then retry | Yes |
+| `Server(code)` | HTTP 5xx | A problem on OpenAI's side: try again later | Yes |
+| `InvalidResponse(detail)` | Another HTTP 4xx (with OpenAI's message), unparseable JSON, or a reply with no text | Read the detail; see the model hint below | Yes |
+
+Retry resends the same conversation; your message is not added twice.
+
+**`model_not_found`:** if your account cannot use the configured model, OpenAI answers HTTP 404 and the error card shows its message, "The model `...` does not exist or you do not have access to it." Set `OPENAI_MODEL` in `local.properties` to a model you can use, and rebuild.
+
+### Debug-only, redacted HTTP logging
+
+Debug builds log every OpenAI request and response at `Level.BODY` through `AppLogger`, with the tag `OpenAI-HTTP` (filter logcat with `tag:OpenAI-HTTP`), so you can see the real JSON. The `Authorization` header is redacted, so the key never appears. Note that prompts and replies do appear in debug logcat. Release builds add no logging interceptor at all.
+
+### Known limits
+
+- **History grows without limit.** Every request resends the whole conversation, so long chats cost more tokens and could eventually exceed the model's context window. Nothing trims the history; use **Clear conversation** to start over.
+- **Session only.** The conversation survives tab switches and rotation but not the app process being killed; nothing is saved.
+- **Usage is not shown.** Token counts are parsed (one-shot and streamed) but not displayed yet.
+
+### Streaming (Phase 3)
+
+With the **Stream** switch in the Chat top bar on (the default), the reply appears token by token as the model writes it, instead of all at once. Turn it off to compare with the Phase 2 one-shot reply. The switch keeps its value while you switch tabs and is locked while a reply is pending. For a walkthrough and 10 interview questions, see **[docs/phase-3-streaming.md](docs/phase-3-streaming.md)**.
+
+**On the wire.** The request is the same Chat Completions call plus `"stream": true` and `"stream_options": {"include_usage": true}`. OpenAI answers `200` with `Content-Type: text/event-stream` (server-sent events) and keeps the connection open, sending one `data: {chunk}` line per piece of text:
+
+```
+data: {"choices":[{"delta":{"role":"assistant","content":""}}]}
+data: {"choices":[{"delta":{"content":"Hel"}}]}
+data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}
+data: {"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
+data: [DONE]
+```
+
+Each chunk carries a **delta** (only the new text), not the whole reply so far, so the app appends deltas. The last text chunk carries `finish_reason`, and a final chunk with empty `choices` carries `usage`.
+
+**The flow through the layers:**
+
+```
+OkHttp + okhttp-sse (EventSourceListener callbacks, on OkHttp's threads)
+   │ callbackFlow bridges callbacks to a cold Flow<ChatCompletionChunk>   OpenAiStreamingClient
+   v
+AIRepositoryImpl.streamCompletion: chunk -> ChatStreamEvent, failure -> Failed(AiError)
+   │ TextDelta("Hel"), TextDelta("lo"), Finished(STOP, usage)   or ... Failed(error)
+   v
+StreamChatMessageUseCase: same system message + history as the one-shot use case
+   v
+ChatViewModel: collects in viewModelScope; appends each delta to one STREAMING ChatItem
+   v
+ChatScreen: the bubble grows; the list follows it; Stop replaces Send
+```
+
+`ChatStreamEvent` is the domain's view of a stream: zero or more `TextDelta`s, then exactly one `Finished(reason, usage)` or `Failed(error)`. The flow is **cold**: nothing is requested until the ViewModel collects it, and cancelling the collecting coroutine runs `awaitClose { eventSource.cancel() }`, which closes the HTTP connection.
+
+**How a reply can end.** Each assistant message in the list has a `ReplyStatus`, shown as a small mark under the bubble:
+
+| Status | When | Mark | What happens next |
+|--------|------|------|-------------------|
+| `STREAMING` | Text is still arriving | none ("Thinking…" shows only until the first text) | Stop is available |
+| `COMPLETE` | `finish_reason` `stop` | none | |
+| `INCOMPLETE` | `finish_reason` `length`: the token limit cut it off | "Incomplete: length limit reached" | Ask a follow-up, or a shorter question |
+| `STOPPED` | You tapped **Stop** | "Stopped" | The text stays and is sent as history with your next message |
+| `INTERRUPTED` | The stream failed midway (network drop, timeout) | "Interrupted", plus the error card | **Retry** removes the partial text and asks again |
+
+An error **before** the first text (401, 429, 5xx, no network) shows the same error card as one-shot mode, with no reply bubble.
+
+**Timeouts.** The streaming OkHttp client is the OpenAI client with the 90 s call timeout turned off (`createOpenAiStreamingOkHttpClient`), because a long reply can legitimately stream for longer than that. The 60 s **read** timeout still applies between chunks, so a stream that goes silent fails with `Timeout`.
+
+**Logging.** Debug HTTP logging still redacts the `Authorization` header. The logging interceptor logs the request and the response headers; streamed chunks are read by okhttp-sse directly.
+
+## Tests
+
+| Test | What it covers |
+|------|----------------|
+| `core/config/AppConfigTest` | Key masking in `toString()`, missing/blank key, model, base URLs |
+| `presentation/navigation/PocketAgentNavigationTest` | The bottom-navigation behavior: order, start tab, switching, reselecting, Back, chat text and the stream toggle kept across tabs (launches the real `MainActivity` under Robolectric) |
+| `presentation/navigation/TopLevelDestinationTest` | Tab labels and order |
+| `presentation/theme/PocketAgentThemeTest` | Light/dark fallback palette follows the system setting |
+| `presentation/components/PlaceholderContentTest` | Placeholder title, description and phase |
+| `presentation/PlaceholderViewModelsTest` | Initial state of the four placeholder ViewModels |
+| `core/network/NetworkFactoryTest` | Default timeouts, JSON ignores unknown keys and omits nulls |
+| `core/network/OpenAiAuthInterceptorTest` | `Authorization: Bearer` only on the OpenAI client (MockWebServer) |
+| `core/network/HttpLoggingTest` | Debug logging sees the request but never the key |
+| `data/remote/openai/OpenAiApiTest` | Request path, method and JSON body; success and error bodies parse (MockWebServer) |
+| `data/remote/openai/OpenAiErrorMapperTest` | Every HTTP status and exception to its `AiError`, including the streaming exceptions (`OpenAiHttpException`, `OpenAiStreamErrorException`) |
+| `data/remote/openai/ChatCompletionChunkTest` | Streaming request flags (and their absence in one-shot), role / text / finish / usage chunks parse |
+| `data/remote/openai/OpenAiStreamingClientTest` | SSE chunks in order, `[DONE]`, HTTP error before the stream, malformed and error chunks, drop midway, silent-stream timeout, chunks arrive before the body ends, cancel closes the connection, key absent from logs (MockWebServer) |
+| `data/repository/AIRepositoryImplTest` | Success and every error kind end to end, including malformed JSON, empty `choices` and a timeout (MockWebServer) |
+| `data/repository/AIRepositoryImplUnitTest` | No API call (one-shot or streamed) without a key; cancellation is rethrown (MockK) |
+| `data/repository/AIRepositoryImplStreamingTest` | Streamed reply to `TextDelta`s + `Finished` with usage, `length` finish, every error kind before the stream, malformed chunk, no text, drop after text (MockWebServer) |
+| `domain/usecase/SendChatMessageUseCaseTest` | System message first, then history in order; invalid history rejected without a call |
+| `domain/usecase/StreamChatMessageUseCaseTest` | Same messages as one-shot, stopped text sent as history, invalid history rejected without a call |
+| `presentation/chat/ChatViewModelTest` | One-shot mode: send, retry without duplicates, Clear dropping a late reply, blank input, missing key (`MainDispatcherRule`) |
+| `presentation/chat/ChatViewModelStreamingTest` | Streaming mode: the reply grows in one item, Stop keeps text, Stop before text, interruption and Retry, length finish, Clear while streaming, toggle locked while waiting (fake flows + virtual time) |
+| `presentation/chat/ChatScreenTest` | Bubbles, auto-scroll, Thinking row, error card and Retry rules, missing-key banner, Send and Clear states; stream toggle, Stop button, reply marks (Robolectric) |
+| `konsist/ArchitectureRulesTest` | Layer boundaries (see above) |
+
+```sh
+./gradlew :app:testDebugUnitTest
+```
+
 ## Verification
 
 Run one command before pushing:
@@ -59,103 +339,4 @@ A few issues can't be auto-corrected (for example wildcard imports); ktlint name
 
 ### Static analysis (detekt)
 
-detekt starts from its default rules. The project's overrides live in `config/detekt/detekt.yml`. They allow PascalCase Composables and long Composable parameter lists, and ignore magic numbers in property declarations and in `ui/theme/`. The HTML report is written to `app/build/reports/detekt/`.
-
-## Architecture
-
-The app follows **MVI + Clean Architecture**. Layers are packages inside the single `:app` module, under `app/src/main/java/com/example/pocketagent/`:
-
-```
-com.example.pocketagent
- +-- MainActivity.kt          entry point; builds HomeViewModel through a viewModelFactory
- +-- AppContainer.kt          composition root: creates data implementations, exposes domain types
- +-- ui/theme/                shared Compose theme
- +-- presentation/
- |    +-- mvi/                MviViewModel<State, Intent, Effect> base class
- |    +-- home/               HomeState, HomeIntent, HomeEffect, HomeViewModel, HomeScreen
- +-- domain/
- |    +-- model/              Greeting
- |    +-- repository/         GreetingRepository (interface)
- |    +-- usecase/            GetGreetingUseCase
- |    +-- logging/            AppLogger (interface)
- +-- data/
-      +-- repository/         GreetingRepositoryImpl
-      +-- logging/            AndroidAppLogger (the only user of android.util.Log)
-```
-
-Dependency direction. Arrows point at what a layer may import:
-
-```
-  presentation ----> domain <---- data
-        ^                           ^
-        +------ AppContainer -------+   (root package)
-```
-
-- `domain` is plain Kotlin: no Android, AndroidX or Compose imports, and no `presentation` or `data` imports.
-- `presentation` talks to `domain` only (use cases, models). It never imports `data`.
-- `data` implements the `domain` interfaces. It never imports `presentation`.
-- Only `AppContainer` (and `MainActivity`, through it) sees both sides and wires them together.
-
-### MVI in one screen
-
-1. `HomeScreen` collects `HomeViewModel.state` with `collectAsStateWithLifecycle()` and draws it.
-2. A user action becomes a `HomeIntent` and goes to `viewModel.onIntent(...)`, the only public entry point.
-3. `HomeViewModel.handleIntent` calls a use case and updates state with `setState { copy(...) }`.
-4. One-shot events (such as a snackbar message) are sent as a `HomeEffect` and delivered once.
-
-To add a feature `foo`, create `presentation/foo/` with `FooState` (data class, `val` only), `FooIntent` and `FooEffect` (sealed interfaces), `FooViewModel : MviViewModel<...>` and `FooScreen`.
-
-### Enforced architecture rules
-
-`app/src/test/java/com/example/pocketagent/konsist/ArchitectureRulesTest.kt` checks these rules on every `verifyAll` (unit-test stage). Each test is named after its requirement in `openspec/changes/add-verification-pipeline/specs/architecture-conformance/spec.md`:
-
-| Rule | What fails it |
-|------|---------------|
-| Three-layer package structure | A production file outside `presentation`, `domain`, `data`, `ui.theme`, or the root files `MainActivity` / `AppContainer` |
-| Domain layer is framework-independent | A `domain` file importing `android.*`, `androidx.*`, `presentation` or `data` |
-| Presentation does not depend on data | A `presentation` file importing from `data` |
-| Data does not depend on presentation | A `data` file importing from `presentation` |
-| MVI contract per feature | A feature ViewModel `FooViewModel` without `FooState`, `FooIntent` and `FooEffect` in its package |
-| Immutable UI state | A `*State` that is not a data class, or has a `var` |
-| Closed Intent and Effect hierarchies | A `*Intent` / `*Effect` that is not sealed |
-| ViewModel shape | A ViewModel outside `presentation`, a public function other than `onIntent`, or a public `Mutable*` property |
-| Use case shape | A `*UseCase` outside `domain`, or with anything other than one public `operator fun invoke` |
-| Repository contract and implementation split | A `*Repository` interface outside `domain`, or a `data` `*Repository`/`*RepositoryImpl` that implements no domain repository interface |
-| Rules never pass vacuously | Every rule fails with "matched no declarations" if its selection is empty, so a renamed package can't silently switch a rule off |
-
-Run only these rules:
-
-```sh
-./gradlew :app:testDebugUnitTest --tests "*ArchitectureRulesTest"
-```
-
-The allowed root-package files are listed in `ROOT_PACKAGE_FILES` at the bottom of the test class.
-
-## Security rules
-
-`app/src/test/java/com/example/pocketagent/konsist/SecurityRulesTest.kt` scans production sources (never test sources) on every `verifyAll`. Each test is named after its requirement in `openspec/changes/add-verification-pipeline/specs/security-conformance/spec.md`:
-
-| Rule | What fails it | Do this instead |
-|------|---------------|-----------------|
-| No hardcoded secrets | A property named like `key`/`apiKey`/`secret`/`token`/`password`/`credential` assigned a string literal | Read it from `BuildConfig` or runtime input |
-| No cleartext URLs | A `"http://..."` literal for any host except the loopback allowlist | Use `https://` |
-| Controlled logging | Any file other than `AndroidAppLogger` importing or calling `android.util.Log` | Inject and use `AppLogger` |
-| No world-accessible file modes | `MODE_WORLD_READABLE` / `MODE_WORLD_WRITEABLE` | Private modes, or a `FileProvider` to share files |
-| Restricted WebView JavaScript | `javaScriptEnabled = true`, `setJavaScriptEnabled(true)` or `addJavascriptInterface(` outside the allowlist | Leave JavaScript off, or get the file added to the allowlist in review |
-| Network access confined to data layer | A `presentation` or `domain` file importing `HttpURLConnection`, `HttpsURLConnection`, `okhttp3.*`, `io.ktor.client.*` or `retrofit2.*` | Do networking in a `data` repository |
-| Security rules scoped to production code | The rule scope ever including `src/test` or `src/androidTest` | (guards the suite itself) |
-
-The allowlists are named constants at the top of `SecurityRulesTest.kt`. Changing one is a one-line diff that should go through review:
-
-- `LOOPBACK_HOSTS`: hosts allowed with `http://` (currently `localhost`, `127.0.0.1`, `10.0.2.2`).
-- `WEBVIEW_JAVASCRIPT_ALLOWLIST`: file names (without `.kt`) allowed to enable WebView JavaScript (currently empty).
-- `DESIGNATED_LOGGER_FILE`: the one file allowed to use `android.util.Log` (`AndroidAppLogger`).
-- `HTTP_CLIENT_IMPORTS`: import prefixes treated as HTTP client APIs.
-
-These are text and import checks, a guardrail on top of Android Lint's security checks (which still run in the lint stage), not a replacement for them.
-
-Run only these rules:
-
-```sh
-./gradlew :app:testDebugUnitTest --tests "*SecurityRulesTest"
-```
+detekt starts from its default rules. The project's overrides live in `config/detekt/detekt.yml`. They allow PascalCase Composables and long Composable parameter lists, and ignore magic numbers in property declarations and in `presentation/theme/`. The HTML report is written to `app/build/reports/detekt/`.
