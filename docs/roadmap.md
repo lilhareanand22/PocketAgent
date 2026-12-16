@@ -1,0 +1,33 @@
+# PocketAgent Roadmap
+
+PocketAgent is an educational native Android app (Kotlin, Jetpack Compose, MVVM + Clean Architecture, Hilt) for learning how to build **LLMs and AI agents** into a mobile app. It calls the **OpenAI API** directly from the device (no backend) and uses **[DummyJSON](https://dummyjson.com)** as a mock business API. Each of the five bottom-navigation tabs teaches one concept.
+
+## Phases
+
+| Phase | Tab | What it covers | Status |
+|-------|-----|----------------|--------|
+| 0 | – | Verification pipeline: one `./gradlew verifyAll` command (ktlint → detekt → assemble → unit tests → Android Lint) and GitHub Actions CI | Done |
+| 1 | all | Foundation: dependencies, `AppConfig` with the key from `local.properties`, package layout, theme, five-tab navigation, placeholder screens, Konsist layer rules | Done (OpenSpec change `phase-1-foundation`, not archived) |
+| 2 | Chat | Basic LLM chat with the Chat Completions API: message roles, resent history, typed errors with Retry, missing-key banner, Clear, redacted debug logging | Done (change archived as `2026-12-16-phase-2-ai-chat`; specs `ai-chat`, `ai-error-handling`); guide: [phase-2-ai-chat.md](phase-2-ai-chat.md) |
+| 3 | Chat | Streaming replies with server-sent events (`okhttp-sse`) and a Kotlin `Flow`: streaming/one-shot toggle, Stop that keeps the partial reply, retry after an interruption | Done (change archived as `2026-12-16-phase-3-streaming`; spec `ai-chat-streaming`); guide: [phase-3-streaming.md](phase-3-streaming.md) |
+| 4 | Agent | Function / tool calling: the model calls registered Kotlin tools that fetch products and users from DummyJSON | Not planned yet |
+| 5 | Structured | Structured output: JSON that matches a schema, parsed into Kotlin data classes with kotlinx-serialization | Not planned yet |
+| 6 | Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions; prompt-length limits and keeping the assistant on topic | Not planned yet |
+| 7 | Eval Lab | Predefined evaluation cases run against the agent, with PASS / FAIL results | Not planned yet |
+| 8 | – | To be defined | – |
+
+## How each phase is delivered
+
+1. Plan it as an OpenSpec change (proposal, specs, design, tasks) and review it.
+2. Implement one task group at a time, explain it, and wait for review before the next group.
+3. After each code change, run `./gradlew verifyAll`. If it fails, report the failure and wait for confirmation before fixing anything.
+4. Update the README and write a phase guide `docs/phase-N-<name>.md`: an implementation walkthrough plus 10 interview questions with answers.
+5. With approval (it uses real API credit), check the phase on an emulator against the real API.
+6. Review, archive the change, then start the next phase.
+
+All work happens on the current branch; no extra feature branches are created.
+
+## Open housekeeping
+
+- Archive `phase-1-foundation` so its specs (`app-configuration`, `app-navigation`) move into `openspec/specs/`. Phases 2 and 3 are archived.
+- Phases 2 and 3 are not committed yet.

@@ -12,7 +12,7 @@ It talks to the **OpenAI API** directly from the device (no custom backend) and 
 | Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions | 6 |
 | Eval Lab | Predefined evaluation cases with PASS / FAIL results | 7 |
 
-The app is built one phase at a time. **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2 (current)** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)).
+The app is built one phase at a time (full plan: **[docs/roadmap.md](docs/roadmap.md)**). **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2 (current)** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)).
 
 ## Setup
 
@@ -112,7 +112,7 @@ Routes are `@Serializable` objects (type-safe Navigation Compose). Tapping a tab
 | View models live in presentation and are Hilt view models | A `*ViewModel` class outside `presentation`, or without `@HiltViewModel` |
 | Only the designated logger uses android Log | Any file other than `AndroidAppLogger` importing `android.util.Log` |
 | Only core config reads the OpenAI key from BuildConfig | Any file outside `core/config` mentioning `OPENAI_API_KEY` (comments included) |
-| Retrofit and OkHttp are used only in data and core network | Any file outside `data` and `core/network` importing `retrofit2.*` or `okhttp3.*` |
+| Retrofit and OkHttp are used only in data and core network | Any file outside `data` and `core/network` importing `retrofit2.*` or `okhttp3.*` (this includes `okhttp3.sse.*`, the streaming library) |
 | View models do not import core network | A file declaring a `*ViewModel` that imports `core.network` |
 
 Every rule also fails if its filter matches nothing, so a renamed package can't silently switch a rule off.
@@ -197,14 +197,64 @@ Debug builds log every OpenAI request and response at `Level.BODY` through `AppL
 
 - **History grows without limit.** Every request resends the whole conversation, so long chats cost more tokens and could eventually exceed the model's context window. Nothing trims the history; use **Clear conversation** to start over.
 - **Session only.** The conversation survives tab switches and rotation but not the app process being killed; nothing is saved.
-- **No streaming yet.** The whole reply arrives at once; Phase 3 streams it token by token.
+- **Usage is not shown.** Token counts are parsed (one-shot and streamed) but not displayed yet.
+
+### Streaming (Phase 3)
+
+With the **Stream** switch in the Chat top bar on (the default), the reply appears token by token as the model writes it, instead of all at once. Turn it off to compare with the Phase 2 one-shot reply. The switch keeps its value while you switch tabs and is locked while a reply is pending. For a walkthrough and 10 interview questions, see **[docs/phase-3-streaming.md](docs/phase-3-streaming.md)**.
+
+**On the wire.** The request is the same Chat Completions call plus `"stream": true` and `"stream_options": {"include_usage": true}`. OpenAI answers `200` with `Content-Type: text/event-stream` (server-sent events) and keeps the connection open, sending one `data: {chunk}` line per piece of text:
+
+```
+data: {"choices":[{"delta":{"role":"assistant","content":""}}]}
+data: {"choices":[{"delta":{"content":"Hel"}}]}
+data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}
+data: {"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
+data: [DONE]
+```
+
+Each chunk carries a **delta** (only the new text), not the whole reply so far, so the app appends deltas. The last text chunk carries `finish_reason`, and a final chunk with empty `choices` carries `usage`.
+
+**The flow through the layers:**
+
+```
+OkHttp + okhttp-sse (EventSourceListener callbacks, on OkHttp's threads)
+   │ callbackFlow bridges callbacks to a cold Flow<ChatCompletionChunk>   OpenAiStreamingClient
+   v
+AIRepositoryImpl.streamCompletion: chunk -> ChatStreamEvent, failure -> Failed(AiError)
+   │ TextDelta("Hel"), TextDelta("lo"), Finished(STOP, usage)   or ... Failed(error)
+   v
+StreamChatMessageUseCase: same system message + history as the one-shot use case
+   v
+ChatViewModel: collects in viewModelScope; appends each delta to one STREAMING ChatItem
+   v
+ChatScreen: the bubble grows; the list follows it; Stop replaces Send
+```
+
+`ChatStreamEvent` is the domain's view of a stream: zero or more `TextDelta`s, then exactly one `Finished(reason, usage)` or `Failed(error)`. The flow is **cold**: nothing is requested until the ViewModel collects it, and cancelling the collecting coroutine runs `awaitClose { eventSource.cancel() }`, which closes the HTTP connection.
+
+**How a reply can end.** Each assistant message in the list has a `ReplyStatus`, shown as a small mark under the bubble:
+
+| Status | When | Mark | What happens next |
+|--------|------|------|-------------------|
+| `STREAMING` | Text is still arriving | none ("Thinking…" shows only until the first text) | Stop is available |
+| `COMPLETE` | `finish_reason` `stop` | none | |
+| `INCOMPLETE` | `finish_reason` `length`: the token limit cut it off | "Incomplete: length limit reached" | Ask a follow-up, or a shorter question |
+| `STOPPED` | You tapped **Stop** | "Stopped" | The text stays and is sent as history with your next message |
+| `INTERRUPTED` | The stream failed midway (network drop, timeout) | "Interrupted", plus the error card | **Retry** removes the partial text and asks again |
+
+An error **before** the first text (401, 429, 5xx, no network) shows the same error card as one-shot mode, with no reply bubble.
+
+**Timeouts.** The streaming OkHttp client is the OpenAI client with the 90 s call timeout turned off (`createOpenAiStreamingOkHttpClient`), because a long reply can legitimately stream for longer than that. The 60 s **read** timeout still applies between chunks, so a stream that goes silent fails with `Timeout`.
+
+**Logging.** Debug HTTP logging still redacts the `Authorization` header. The logging interceptor logs the request and the response headers; streamed chunks are read by okhttp-sse directly.
 
 ## Tests
 
 | Test | What it covers |
 |------|----------------|
 | `core/config/AppConfigTest` | Key masking in `toString()`, missing/blank key, model, base URLs |
-| `presentation/navigation/PocketAgentNavigationTest` | The bottom-navigation behavior: order, start tab, switching, reselecting, Back, state kept across tabs (launches the real `MainActivity` under Robolectric) |
+| `presentation/navigation/PocketAgentNavigationTest` | The bottom-navigation behavior: order, start tab, switching, reselecting, Back, chat text and the stream toggle kept across tabs (launches the real `MainActivity` under Robolectric) |
 | `presentation/navigation/TopLevelDestinationTest` | Tab labels and order |
 | `presentation/theme/PocketAgentThemeTest` | Light/dark fallback palette follows the system setting |
 | `presentation/components/PlaceholderContentTest` | Placeholder title, description and phase |
@@ -213,12 +263,17 @@ Debug builds log every OpenAI request and response at `Level.BODY` through `AppL
 | `core/network/OpenAiAuthInterceptorTest` | `Authorization: Bearer` only on the OpenAI client (MockWebServer) |
 | `core/network/HttpLoggingTest` | Debug logging sees the request but never the key |
 | `data/remote/openai/OpenAiApiTest` | Request path, method and JSON body; success and error bodies parse (MockWebServer) |
-| `data/remote/openai/OpenAiErrorMapperTest` | Every HTTP status and exception to its `AiError` |
+| `data/remote/openai/OpenAiErrorMapperTest` | Every HTTP status and exception to its `AiError`, including the streaming exceptions (`OpenAiHttpException`, `OpenAiStreamErrorException`) |
+| `data/remote/openai/ChatCompletionChunkTest` | Streaming request flags (and their absence in one-shot), role / text / finish / usage chunks parse |
+| `data/remote/openai/OpenAiStreamingClientTest` | SSE chunks in order, `[DONE]`, HTTP error before the stream, malformed and error chunks, drop midway, silent-stream timeout, chunks arrive before the body ends, cancel closes the connection, key absent from logs (MockWebServer) |
 | `data/repository/AIRepositoryImplTest` | Success and every error kind end to end, including malformed JSON, empty `choices` and a timeout (MockWebServer) |
-| `data/repository/AIRepositoryImplUnitTest` | No API call without a key; cancellation is rethrown (MockK) |
+| `data/repository/AIRepositoryImplUnitTest` | No API call (one-shot or streamed) without a key; cancellation is rethrown (MockK) |
+| `data/repository/AIRepositoryImplStreamingTest` | Streamed reply to `TextDelta`s + `Finished` with usage, `length` finish, every error kind before the stream, malformed chunk, no text, drop after text (MockWebServer) |
 | `domain/usecase/SendChatMessageUseCaseTest` | System message first, then history in order; invalid history rejected without a call |
-| `presentation/chat/ChatViewModelTest` | Send, retry without duplicates, Clear dropping a late reply, blank input, missing key (`MainDispatcherRule`) |
-| `presentation/chat/ChatScreenTest` | Bubbles, auto-scroll, Thinking row, error card and Retry rules, missing-key banner, Send and Clear states (Robolectric) |
+| `domain/usecase/StreamChatMessageUseCaseTest` | Same messages as one-shot, stopped text sent as history, invalid history rejected without a call |
+| `presentation/chat/ChatViewModelTest` | One-shot mode: send, retry without duplicates, Clear dropping a late reply, blank input, missing key (`MainDispatcherRule`) |
+| `presentation/chat/ChatViewModelStreamingTest` | Streaming mode: the reply grows in one item, Stop keeps text, Stop before text, interruption and Retry, length finish, Clear while streaming, toggle locked while waiting (fake flows + virtual time) |
+| `presentation/chat/ChatScreenTest` | Bubbles, auto-scroll, Thinking row, error card and Retry rules, missing-key banner, Send and Clear states; stream toggle, Stop button, reply marks (Robolectric) |
 | `konsist/ArchitectureRulesTest` | Layer boundaries (see above) |
 
 ```sh

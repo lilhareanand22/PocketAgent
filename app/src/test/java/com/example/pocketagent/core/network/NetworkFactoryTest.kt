@@ -1,8 +1,10 @@
 package com.example.pocketagent.core.network
 
 import kotlinx.serialization.Serializable
+import okhttp3.Interceptor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class NetworkFactoryTest {
@@ -14,6 +16,20 @@ class NetworkFactoryTest {
         assertEquals(30_000, client.writeTimeoutMillis)
         assertEquals(60_000, client.readTimeoutMillis)
         assertEquals(90_000, client.callTimeoutMillis)
+    }
+
+    @Test
+    fun `streaming client drops the call timeout but keeps the read timeout and interceptors`() {
+        val auth = Interceptor { chain -> chain.proceed(chain.request()) }
+        val logging = Interceptor { chain -> chain.proceed(chain.request()) }
+        val openAi = createOpenAiOkHttpClient(createBaseOkHttpClient(), auth, logging)
+
+        val streaming = createOpenAiStreamingOkHttpClient(openAi)
+
+        assertEquals(0, streaming.callTimeoutMillis)
+        assertEquals(60_000, streaming.readTimeoutMillis)
+        assertEquals(listOf(auth, logging), streaming.interceptors)
+        assertSame("shares the connection pool", openAi.connectionPool, streaming.connectionPool)
     }
 
     @Serializable

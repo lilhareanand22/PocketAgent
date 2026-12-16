@@ -23,6 +23,20 @@ data class ChatCompletionRequest(
     val messages: List<MessageDto>,
     @SerialName("max_completion_tokens")
     val maxCompletionTokens: Int? = null,
+    /**
+     * `true` asks for a server-sent event stream of [ChatCompletionChunk]s (Phase 3). Left out
+     * (null) for one-shot requests: the shared Json has explicitNulls = false.
+     */
+    val stream: Boolean? = null,
+    @SerialName("stream_options")
+    val streamOptions: StreamOptionsDto? = null,
+)
+
+/** `include_usage = true` adds a last chunk with token usage and no choices. */
+@Serializable
+data class StreamOptionsDto(
+    @SerialName("include_usage")
+    val includeUsage: Boolean,
 )
 
 /** One message. [role] is `system`, `user` or `assistant`. */
@@ -74,4 +88,31 @@ data class OpenAiErrorDto(
     val type: String? = null,
     /** For example `insufficient_quota`, `invalid_api_key` or `model_not_found`. */
     val code: String? = null,
+)
+
+/**
+ * One event of a streamed reply: the `data:` JSON of a server-sent event. The first chunk
+ * usually carries only the role, text chunks carry `delta.content`, the last text chunk has a
+ * `finish_reason`, and with `include_usage` a final chunk has no choices and the [usage].
+ */
+@Serializable
+data class ChatCompletionChunk(
+    val id: String? = null,
+    val choices: List<ChunkChoiceDto> = emptyList(),
+    val usage: UsageDto? = null,
+)
+
+@Serializable
+data class ChunkChoiceDto(
+    val index: Int = 0,
+    val delta: DeltaDto = DeltaDto(),
+    @SerialName("finish_reason")
+    val finishReason: String? = null,
+)
+
+/** What this chunk adds to the message: the role once, then pieces of text. */
+@Serializable
+data class DeltaDto(
+    val role: String? = null,
+    val content: String? = null,
 )

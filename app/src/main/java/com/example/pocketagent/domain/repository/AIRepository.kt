@@ -2,6 +2,8 @@ package com.example.pocketagent.domain.repository
 
 import com.example.pocketagent.domain.model.AiResult
 import com.example.pocketagent.domain.model.ChatMessage
+import com.example.pocketagent.domain.model.ChatStreamEvent
+import kotlinx.coroutines.flow.Flow
 
 /**
  * The domain's view of an AI provider (design D2). The data layer implements it with OpenAI;
@@ -16,6 +18,15 @@ interface AIRepository {
      * the caller's coroutine really stops the request.
      */
     suspend fun complete(messages: List<ChatMessage>): AiResult<ChatMessage>
+
+    /**
+     * Streams the assistant's reply to [messages] (same input as [complete]) as it is generated.
+     *
+     * The flow is cold: the request starts when it is collected and stops when the collector is
+     * cancelled. It emits zero or more `TextDelta`s and then exactly one `Finished` or `Failed`.
+     * It never throws, except `CancellationException`.
+     */
+    fun streamCompletion(messages: List<ChatMessage>): Flow<ChatStreamEvent>
 
     /** True when an API key is configured, so a request can be made at all. */
     fun isConfigured(): Boolean

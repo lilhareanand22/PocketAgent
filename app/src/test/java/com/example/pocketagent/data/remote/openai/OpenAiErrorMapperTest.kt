@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
+import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -118,5 +119,57 @@ class OpenAiErrorMapperTest {
     @Test
     fun `an unexpected exception is still a typed error`() {
         assertEquals(AiError.InvalidResponse(detail = null), mapper.map(IllegalStateException("boom")))
+    }
+
+    // Streaming (Phase 3): the same rules for statuses that arrive before the stream starts.
+
+    @Test
+    fun `stream 401 is an invalid key`() {
+        val error = mapper.map(OpenAiHttpException(401, errorBody("Bad key", "invalid_api_key")))
+
+        assertEquals(AiError.InvalidApiKey, error)
+    }
+
+    @Test
+    fun `stream 429 with insufficient_quota is quota exceeded`() {
+        val error = mapper.map(OpenAiHttpException(429, errorBody("No credit", "insufficient_quota")))
+
+        assertEquals(AiError.QuotaExceeded, error)
+    }
+
+    @Test
+    fun `stream 429 with another code is rate limited`() {
+        val error = mapper.map(OpenAiHttpException(429, errorBody("Slow down", "rate_limit_exceeded")))
+
+        assertEquals(AiError.RateLimited, error)
+    }
+
+    @Test
+    fun `stream 503 without a body is a server error`() {
+        assertEquals(AiError.Server(503), mapper.map(OpenAiHttpException(503, errorBody = null)))
+    }
+
+    @Test
+    fun `a stream that goes silent is a timeout`() {
+        assertEquals(AiError.Timeout, mapper.map(SocketTimeoutException("timeout")))
+    }
+
+    @Test
+    fun `a stream that drops midway is no network`() {
+        assertEquals(AiError.NoNetwork, mapper.map(IOException("unexpected end of stream")))
+    }
+
+    @Test
+    fun `a reply that is not an event stream is an invalid response`() {
+        val error = mapper.map(IllegalStateException("Invalid content-type: application/json"))
+
+        assertEquals(AiError.InvalidResponse(detail = null), error)
+    }
+
+    @Test
+    fun `an error object inside the stream keeps its message`() {
+        val error = mapper.map(OpenAiStreamErrorException(OpenAiErrorDto(message = "The server had an error")))
+
+        assertEquals(AiError.InvalidResponse(detail = "The server had an error"), error)
     }
 }

@@ -1,17 +1,28 @@
 package com.example.pocketagent.data.repository
 
 import com.example.pocketagent.core.config.AppConfig
+import com.example.pocketagent.data.remote.openai.ChatCompletionChunk
 import com.example.pocketagent.data.remote.openai.ChatCompletionRequest
 import com.example.pocketagent.data.remote.openai.ChatCompletionResponse
 import com.example.pocketagent.data.remote.openai.MessageDto
 import com.example.pocketagent.data.remote.openai.OpenAiApi
 import com.example.pocketagent.data.remote.openai.OpenAiErrorMapper
+import com.example.pocketagent.data.remote.openai.OpenAiStreamingClient
+import com.example.pocketagent.data.remote.openai.StreamOptionsDto
+import com.example.pocketagent.data.remote.openai.UsageDto
 import com.example.pocketagent.domain.model.AiError
 import com.example.pocketagent.domain.model.AiResult
 import com.example.pocketagent.domain.model.ChatMessage
 import com.example.pocketagent.domain.model.ChatRole
+import com.example.pocketagent.domain.model.ChatStreamEvent
+import com.example.pocketagent.domain.model.FinishReason
+import com.example.pocketagent.domain.model.TokenUsage
 import com.example.pocketagent.domain.repository.AIRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import javax.inject.Inject
 
 /**
@@ -22,7 +33,8 @@ import javax.inject.Inject
  * sees HTTP, JSON or an exception.
  *
  * No `withContext(Dispatchers.IO)`: [OpenAiApi] is a Retrofit `suspend` function, which already
- * runs the call on OkHttp's threads and only suspends the caller while it waits.
+ * runs the call on OkHttp's threads and only suspends the caller while it waits. The same holds
+ * for streaming: [OpenAiStreamingClient] reads on OkHttp's threads and hands chunks to the flow.
  */
 class AIRepositoryImpl
     @Inject
@@ -30,6 +42,7 @@ class AIRepositoryImpl
         private val api: OpenAiApi,
         private val appConfig: AppConfig,
         private val errorMapper: OpenAiErrorMapper,
+        private val streamingClient: OpenAiStreamingClient,
     ) : AIRepository {
         override fun isConfigured(): Boolean = appConfig.hasOpenAiApiKey
 
@@ -50,11 +63,39 @@ class AIRepositoryImpl
             }
         }
 
-        private fun request(messages: List<ChatMessage>): ChatCompletionRequest =
+        /**
+         * Streamed reply (Phase 3, design D5). Chunks become [ChatStreamEvent.TextDelta]s as they
+         * arrive; the end of the stream becomes one [ChatStreamEvent.Finished], and any failure,
+         * before or during the stream, one [ChatStreamEvent.Failed]. The flow is cold, and
+         * cancelling its collector cancels the HTTP call inside [OpenAiStreamingClient].
+         */
+        override fun streamCompletion(messages: List<ChatMessage>): Flow<ChatStreamEvent> {
+            // Same short-circuit as complete(): no key, no request.
+            if (!appConfig.hasOpenAiApiKey) return flowOf(ChatStreamEvent.Failed(AiError.MissingApiKey))
+
+            return flow {
+                val progress = StreamProgress()
+                streamingClient.stream(request(messages, stream = true)).collect { chunk ->
+                    progress.read(chunk)?.let { emit(ChatStreamEvent.TextDelta(it)) }
+                }
+                emit(progress.endEvent())
+            }.catch { cause ->
+                // catch {} only sees upstream failures; cancellation of the collector is not
+                // caught (the flow is already cancelled), so Stop and Clear still stop it.
+                emit(ChatStreamEvent.Failed(errorMapper.map(cause)))
+            }
+        }
+
+        private fun request(
+            messages: List<ChatMessage>,
+            stream: Boolean = false,
+        ): ChatCompletionRequest =
             ChatCompletionRequest(
                 model = appConfig.openAiModel,
                 messages = messages.map { it.toDto() },
                 maxCompletionTokens = MAX_COMPLETION_TOKENS,
+                stream = if (stream) true else null,
+                streamOptions = if (stream) StreamOptionsDto(includeUsage = true) else null,
             )
 
         /** The text of `choices[0]` as the assistant's reply, or [AiError.InvalidResponse] if there is none. */
@@ -80,6 +121,34 @@ class AIRepositoryImpl
                 ChatRole.ASSISTANT -> "assistant"
             }
 
+        /** What one stream has delivered so far: whether any text came, the finish reason, usage. */
+        private class StreamProgress {
+            private var hasText = false
+            private var finishReason: String? = null
+            private var usage: UsageDto? = null
+
+            /** Records [chunk] and returns its new text, if it has any. */
+            fun read(chunk: ChatCompletionChunk): String? {
+                chunk.usage?.let { usage = it }
+                // The usage chunk has no choices, hence the ?. below.
+                val choice = chunk.choices.firstOrNull()
+                choice?.finishReason?.let { finishReason = it }
+                val text = choice?.delta?.content
+                if (text.isNullOrEmpty()) return null
+                hasText = true
+                return text
+            }
+
+            /** The event that ends the stream; a stream with no text is unusable, as in one-shot mode. */
+            fun endEvent(): ChatStreamEvent =
+                if (hasText) {
+                    ChatStreamEvent.Finished(reason = finishReason.toFinishReason(), usage = usage?.toDomain())
+                } else {
+                    val reason = finishReason ?: "no choices"
+                    ChatStreamEvent.Failed(AiError.InvalidResponse(detail = "The reply had no text ($reason)."))
+                }
+        }
+
         companion object {
             /**
              * Upper bound for one reply, counting a reasoning model's hidden reasoning tokens as
@@ -88,3 +157,13 @@ class AIRepositoryImpl
             const val MAX_COMPLETION_TOKENS = 4096
         }
     }
+
+private fun String?.toFinishReason(): FinishReason =
+    when (this) {
+        "stop" -> FinishReason.STOP
+        "length" -> FinishReason.LENGTH
+        else -> FinishReason.OTHER
+    }
+
+private fun UsageDto.toDomain(): TokenUsage =
+    TokenUsage(promptTokens = promptTokens, completionTokens = completionTokens, totalTokens = totalTokens)

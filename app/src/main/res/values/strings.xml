@@ -19,6 +19,11 @@
     <string name="chat_retry">Retry</string>
     <string name="chat_dismiss">Dismiss</string>
     <string name="chat_missing_key_title">No API key configured</string>
+    <string name="chat_stream_toggle">Stream</string>
+    <string name="chat_stop">Stop</string>
+    <string name="chat_reply_stopped">Stopped</string>
+    <string name="chat_reply_incomplete">Incomplete: length limit reached</string>
+    <string name="chat_reply_interrupted">Interrupted</string>
     <string name="chat_missing_key_body">Add OPENAI_API_KEY=your-key to local.properties, then rebuild the app.</string>
 
     <!-- AI errors (spec ai-error-handling): plain language, each says what to do next. -->

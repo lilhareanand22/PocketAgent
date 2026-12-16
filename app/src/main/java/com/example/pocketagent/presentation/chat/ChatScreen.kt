@@ -1,5 +1,6 @@
 package com.example.pocketagent.presentation.chat
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -26,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -51,6 +54,7 @@ const val CHAT_MESSAGES_TAG = "chat_messages"
 const val CHAT_THINKING_TAG = "chat_thinking"
 const val CHAT_ERROR_TAG = "chat_error"
 const val CHAT_MISSING_KEY_TAG = "chat_missing_key"
+const val CHAT_STREAM_TOGGLE_TAG = "chat_stream_toggle"
 
 /** Outer padding of the banner and error cards. */
 private val CardPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
@@ -70,11 +74,13 @@ fun ChatScreen(
         onRetry = viewModel::retry,
         onDismissError = viewModel::dismissError,
         onClear = viewModel::clearConversation,
+        onStop = viewModel::stopReply,
+        onStreamingChange = viewModel::setStreamingEnabled,
         modifier = modifier,
     )
 }
 
-/** Stateless UI: draws [uiState] and reports user actions upward (design D8). */
+/** Stateless UI: draws [uiState] and reports user actions upward (Phase 2 D8, Phase 3 D9). */
 @Composable
 fun ChatScreen(
     uiState: ChatUiState,
@@ -83,22 +89,34 @@ fun ChatScreen(
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
     onClear: () -> Unit,
+    onStop: () -> Unit,
+    onStreamingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ChatTopBar(canClear = uiState.messages.isNotEmpty(), onClear = onClear)
+        ChatTopBar(
+            canClear = uiState.messages.isNotEmpty(),
+            onClear = onClear,
+            isStreamingEnabled = uiState.isStreamingEnabled,
+            // The mode cannot change while a reply is pending (spec: "Toggle locked while waiting").
+            canToggle = !uiState.isSending,
+            onStreamingChange = onStreamingChange,
+        )
         if (!uiState.isConfigured) MissingKeyBanner()
         MessageList(
             messages = uiState.messages,
-            isSending = uiState.isSending,
+            // "Thinking..." only until the first streamed text arrives; then the bubble itself grows.
+            showThinking = uiState.isSending && !uiState.isStreamingReply,
             modifier = Modifier.weight(1f),
         )
         uiState.error?.let { ErrorCard(error = it, onRetry = onRetry, onDismiss = onDismissError) }
         InputRow(
             input = uiState.input,
             canSend = uiState.canSend,
+            canStop = uiState.canStop,
             onInputChange = onInputChange,
             onSend = onSend,
+            onStop = onStop,
         )
     }
 }
@@ -108,10 +126,20 @@ fun ChatScreen(
 private fun ChatTopBar(
     canClear: Boolean,
     onClear: () -> Unit,
+    isStreamingEnabled: Boolean,
+    canToggle: Boolean,
+    onStreamingChange: (Boolean) -> Unit,
 ) {
     TopAppBar(
         title = { Text(stringResource(R.string.chat_title)) },
         actions = {
+            Text(stringResource(R.string.chat_stream_toggle), style = MaterialTheme.typography.labelLarge)
+            Switch(
+                checked = isStreamingEnabled,
+                onCheckedChange = onStreamingChange,
+                enabled = canToggle,
+                modifier = Modifier.padding(horizontal = 8.dp).testTag(CHAT_STREAM_TOGGLE_TAG),
+            )
             IconButton(onClick = onClear, enabled = canClear) {
                 Icon(Icons.Outlined.DeleteSweep, contentDescription = stringResource(R.string.chat_clear))
             }
@@ -134,15 +162,20 @@ private fun MissingKeyBanner() {
 
 @Composable
 private fun MessageList(
-    messages: List<ChatMessage>,
-    isSending: Boolean,
+    messages: List<ChatItem>,
+    showThinking: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    val itemCount = messages.size + if (isSending) 1 else 0
-    // Keep the newest item (a reply or the "Thinking..." row) in view whenever one is added.
-    LaunchedEffect(itemCount) {
-        if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
+    val itemCount = messages.size + if (showThinking) 1 else 0
+    val lastTextLength = messages.lastOrNull()?.let { it.message.content.length } ?: 0
+    // A final status can add a mark ("Stopped" etc.) under the text, which makes the item taller.
+    val lastStatus = messages.lastOrNull()?.status
+    // Keep the bottom of the newest item in view when an item is added, while a streamed reply
+    // grows and when its mark appears. Not animated, so per-token updates do not fight a running
+    // animation.
+    LaunchedEffect(itemCount, lastTextLength, lastStatus) {
+        if (itemCount > 0) listState.scrollToBottomOf(itemCount - 1)
     }
     LazyColumn(
         state = listState,
@@ -150,14 +183,14 @@ private fun MessageList(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(messages) { message -> MessageBubble(message) }
-        if (isSending) item { ThinkingRow() }
+        items(messages) { item -> MessageBubble(item) }
+        if (showThinking) item { ThinkingRow() }
     }
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage) {
-    val isUser = message.role == ChatRole.USER
+private fun MessageBubble(item: ChatItem) {
+    val isUser = item.message.role == ChatRole.USER
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -168,10 +201,30 @@ private fun MessageBubble(message: ChatMessage) {
             shape = MaterialTheme.shapes.large,
             modifier = Modifier.widthIn(max = 320.dp),
         ) {
-            Text(text = message.content, modifier = Modifier.padding(12.dp))
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(text = item.message.content)
+                item.status.markRes()?.let { mark ->
+                    Text(
+                        text = stringResource(mark),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
         }
     }
 }
+
+/** The small label under a reply that did not end normally, if any. */
+@StringRes
+private fun ReplyStatus.markRes(): Int? =
+    when (this) {
+        ReplyStatus.STOPPED -> R.string.chat_reply_stopped
+        ReplyStatus.INCOMPLETE -> R.string.chat_reply_incomplete
+        ReplyStatus.INTERRUPTED -> R.string.chat_reply_interrupted
+        ReplyStatus.COMPLETE, ReplyStatus.STREAMING -> null
+    }
 
 @Composable
 private fun ThinkingRow() {
@@ -218,8 +271,10 @@ private fun ErrorCard(
 private fun InputRow(
     input: String,
     canSend: Boolean,
+    canStop: Boolean,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
+    onStop: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -234,8 +289,15 @@ private fun InputRow(
             maxLines = 4,
             modifier = Modifier.weight(1f).testTag(CHAT_INPUT_TAG),
         )
-        IconButton(onClick = onSend, enabled = canSend) {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
+        // While a streamed reply is arriving, Stop takes the place of Send.
+        if (canStop) {
+            IconButton(onClick = onStop) {
+                Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.chat_stop))
+            }
+        } else {
+            IconButton(onClick = onSend, enabled = canSend) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
+            }
         }
     }
 }
@@ -249,17 +311,21 @@ private fun ChatScreenPreview() {
                 ChatUiState(
                     messages =
                         listOf(
-                            ChatMessage(ChatRole.USER, "What is an LLM?"),
-                            ChatMessage(ChatRole.ASSISTANT, "A large language model: it predicts text."),
+                            ChatItem(ChatMessage(ChatRole.USER, "What is an LLM?")),
+                            ChatItem(
+                                ChatMessage(ChatRole.ASSISTANT, "A large language model: it predicts"),
+                                ReplyStatus.INTERRUPTED,
+                            ),
                         ),
-                    isSending = true,
-                    error = AiError.Timeout,
+                    error = AiError.NoNetwork,
                 ),
             onInputChange = {},
             onSend = {},
             onRetry = {},
             onDismissError = {},
             onClear = {},
+            onStop = {},
+            onStreamingChange = {},
         )
     }
 }

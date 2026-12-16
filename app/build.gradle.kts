@@ -109,6 +109,8 @@ dependencies {
     implementation(platform(libs.okhttp.bom))
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging.interceptor)
+    // Server-sent events (Phase 3 streaming): EventSource on top of the same OkHttp client.
+    implementation(libs.okhttp.sse)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.konsist)

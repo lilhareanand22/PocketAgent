@@ -4,6 +4,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.isSelectable
@@ -18,6 +20,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.pocketagent.MainActivity
 import com.example.pocketagent.presentation.chat.CHAT_INPUT_TAG
+import com.example.pocketagent.presentation.chat.CHAT_STREAM_TOGGLE_TAG
 import com.example.pocketagent.presentation.theme.PocketAgentTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,6 +121,19 @@ class PocketAgentNavigationTest {
         tab("Chat").performClick()
 
         composeRule.onNodeWithTag(CHAT_INPUT_TAG).assertTextContains("Hello agent")
+    }
+
+    @Test
+    fun `the stream toggle turned off survives switching tabs`() {
+        val toggle = composeRule.onNodeWithTag(CHAT_STREAM_TOGGLE_TAG)
+        toggle.assertIsOn().performClick()
+        toggle.assertIsOff()
+
+        tab("Structured").performClick()
+        composeRule.onNodeWithText("Structured Output").assertIsDisplayed()
+        tab("Chat").performClick()
+
+        composeRule.onNodeWithTag(CHAT_STREAM_TOGGLE_TAG).assertIsOff()
     }
 
     /**

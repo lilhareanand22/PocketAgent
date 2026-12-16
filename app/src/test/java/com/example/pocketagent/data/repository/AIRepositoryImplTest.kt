@@ -13,6 +13,7 @@ import com.example.pocketagent.domain.model.AiError
 import com.example.pocketagent.domain.model.AiResult
 import com.example.pocketagent.domain.model.ChatMessage
 import com.example.pocketagent.domain.model.ChatRole
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -55,7 +56,8 @@ class AIRepositoryImplTest {
                 loggingInterceptor = null,
             )
         val api: OpenAiApi = createRetrofit(baseUrl, client, json).create()
-        return AIRepositoryImpl(api, config, OpenAiErrorMapper(json))
+        // One-shot tests only; the streaming path has its own test class.
+        return AIRepositoryImpl(api, config, OpenAiErrorMapper(json), streamingClient = mockk())
     }
 
     private fun enqueue(

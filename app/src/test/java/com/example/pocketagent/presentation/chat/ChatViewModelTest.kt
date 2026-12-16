@@ -6,6 +6,7 @@ import com.example.pocketagent.domain.model.ChatMessage
 import com.example.pocketagent.domain.model.ChatRole
 import com.example.pocketagent.domain.usecase.IsAiConfiguredUseCase
 import com.example.pocketagent.domain.usecase.SendChatMessageUseCase
+import com.example.pocketagent.domain.usecase.StreamChatMessageUseCase
 import com.example.pocketagent.testutil.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -23,7 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * ViewModel behaviour from specs/ai-chat and specs/ai-error-handling. The use cases are mocks;
+ * One-shot ViewModel behaviour from specs/ai-chat and specs/ai-error-handling (toggle off). The use cases are mocks;
  * [MainDispatcherRule] queues `viewModelScope` work, so each test chooses when a reply arrives.
  */
 class ChatViewModelTest {
@@ -32,6 +33,7 @@ class ChatViewModelTest {
 
     private val sendChatMessage = mockk<SendChatMessageUseCase>()
     private val isAiConfigured = mockk<IsAiConfiguredUseCase>()
+    private val streamChatMessage = mockk<StreamChatMessageUseCase>()
 
     private val question = ChatMessage(ChatRole.USER, "What is an LLM?")
     private val reply = ChatMessage(ChatRole.ASSISTANT, "A large language model.")
@@ -41,7 +43,13 @@ class ChatViewModelTest {
         coEvery { sendChatMessage(any()) } returns AiResult.Success(reply)
     }
 
-    private fun viewModel() = ChatViewModel(sendChatMessage, isAiConfigured)
+    // These are the Phase 2 one-shot tests, so the "Stream replies" toggle is switched off.
+    // ChatViewModelStreamingTest covers the streaming default.
+    private fun viewModel(): ChatViewModel {
+        val viewModel = ChatViewModel(sendChatMessage, streamChatMessage, isAiConfigured)
+        viewModel.setStreamingEnabled(false)
+        return viewModel
+    }
 
     private fun ChatViewModel.send(text: String) {
         onInputChange(text)
@@ -54,7 +62,7 @@ class ChatViewModelTest {
     fun `starts empty and configured`() {
         val state = viewModel().state
 
-        assertEquals(emptyList<ChatMessage>(), state.messages)
+        assertEquals(emptyList<ChatMessage>(), state.history)
         assertEquals("", state.input)
         assertFalse(state.isSending)
         assertNull(state.error)
@@ -85,7 +93,7 @@ class ChatViewModelTest {
             viewModel.send("What is an LLM?")
             advanceUntilIdle()
 
-            assertEquals(listOf(question, reply), viewModel.state.messages)
+            assertEquals(listOf(question, reply), viewModel.state.history)
             assertFalse(viewModel.state.isSending)
             coVerify(exactly = 1) { sendChatMessage(listOf(question)) }
         }
@@ -99,7 +107,7 @@ class ChatViewModelTest {
 
             // The request coroutine is queued but has not run yet.
             assertEquals("", viewModel.state.input)
-            assertEquals(listOf(question), viewModel.state.messages)
+            assertEquals(listOf(question), viewModel.state.history)
             assertTrue(viewModel.state.isSending)
             assertFalse("Send is disabled while a reply is pending", viewModel.state.canSend)
         }
@@ -127,7 +135,7 @@ class ChatViewModelTest {
             advanceUntilIdle()
 
             assertEquals(AiError.Timeout, viewModel.state.error)
-            assertEquals(listOf(question), viewModel.state.messages)
+            assertEquals(listOf(question), viewModel.state.history)
             assertFalse(viewModel.state.isSending)
         }
 
@@ -143,7 +151,7 @@ class ChatViewModelTest {
             viewModel.retry()
             advanceUntilIdle()
 
-            assertEquals(listOf(question, reply), viewModel.state.messages)
+            assertEquals(listOf(question, reply), viewModel.state.history)
             assertNull(viewModel.state.error)
             coVerify(exactly = 2) { sendChatMessage(listOf(question)) }
         }
@@ -162,7 +170,7 @@ class ChatViewModelTest {
             viewModel.clearConversation()
             advanceUntilIdle() // Past the point where the reply would have arrived.
 
-            assertEquals(emptyList<ChatMessage>(), viewModel.state.messages)
+            assertEquals(emptyList<ChatMessage>(), viewModel.state.history)
             assertFalse(viewModel.state.isSending)
             assertNull(viewModel.state.error)
         }
@@ -190,7 +198,7 @@ class ChatViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.state.canSend)
-            assertEquals(emptyList<ChatMessage>(), viewModel.state.messages)
+            assertEquals(emptyList<ChatMessage>(), viewModel.state.history)
             coVerify(exactly = 0) { sendChatMessage(any()) }
         }
 
@@ -205,6 +213,6 @@ class ChatViewModelTest {
             viewModel.dismissError()
 
             assertNull(viewModel.state.error)
-            assertEquals(listOf(question), viewModel.state.messages)
+            assertEquals(listOf(question), viewModel.state.history)
         }
 }

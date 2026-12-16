@@ -56,6 +56,18 @@ fun createOpenAiOkHttpClient(
         .apply { if (loggingInterceptor != null) addInterceptor(loggingInterceptor) }
         .build()
 
+/**
+ * The OpenAI client for streamed replies (Phase 3, design D3): the same auth and logging
+ * interceptors and connection pool, but no whole-call timeout, because a streamed reply may
+ * legitimately run longer than 90 s. The read timeout stays, so it now means "no data for
+ * this long", which ends a stream that has gone silent.
+ */
+fun createOpenAiStreamingOkHttpClient(openAiClient: OkHttpClient): OkHttpClient =
+    openAiClient
+        .newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
 /** A Retrofit instance that turns JSON bodies into @Serializable classes with [json]. */
 fun createRetrofit(
     baseUrl: String,

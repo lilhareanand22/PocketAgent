@@ -10,6 +10,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import okhttp3.sse.EventSource
+import okhttp3.sse.EventSources
 import retrofit2.Retrofit
 import retrofit2.create
 import javax.inject.Qualifier
@@ -22,6 +24,11 @@ import javax.inject.Singleton
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class OpenAi
+
+/** Marks the OpenAI client used for streamed (server-sent events) replies. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class OpenAiStreaming
 
 /**
  * Provides the networking stack as app-wide singletons (design D4). Each provider only calls a
@@ -68,4 +75,18 @@ object NetworkModule {
     fun provideOpenAiApi(
         @OpenAi retrofit: Retrofit,
     ): OpenAiApi = retrofit.create()
+
+    @Provides
+    @Singleton
+    @OpenAiStreaming
+    fun provideOpenAiStreamingOkHttpClient(
+        @OpenAi client: OkHttpClient,
+    ): OkHttpClient = createOpenAiStreamingOkHttpClient(client)
+
+    /** Opens server-sent event streams on the streaming client. */
+    @Provides
+    @Singleton
+    fun provideOpenAiEventSourceFactory(
+        @OpenAiStreaming client: OkHttpClient,
+    ): EventSource.Factory = EventSources.createFactory(client)
 }
