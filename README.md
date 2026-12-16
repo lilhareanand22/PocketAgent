@@ -12,7 +12,7 @@ It talks to the **OpenAI API** directly from the device (no custom backend) and 
 | Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions | 6 |
 | Eval Lab | Predefined evaluation cases with PASS / FAIL results | 7 |
 
-The app is built one phase at a time. **Phase 1 (current)** sets up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab.
+The app is built one phase at a time. **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2 (current)** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)).
 
 ## Setup
 
@@ -56,13 +56,18 @@ com.example.pocketagent
  +-- MainActivity             @AndroidEntryPoint: shows PocketAgentApp inside PocketAgentTheme
  +-- core/
  |    +-- config/             AppConfig (key, model, base URLs) + ConfigModule (the only BuildConfig reader)
- |    +-- network/            OkHttp / Retrofit setup (Phase 2)
+ |    +-- network/            NetworkModule, OkHttp clients and timeouts, OpenAiAuthInterceptor, HTTP logging
  |    +-- common/             shared helpers (when needed)
  +-- domain/                  pure Kotlin: models, repository interfaces, use cases, tools
  |    +-- logging/            AppLogger (interface)
+ |    +-- model/              ChatMessage, ChatRole, AiError, AiResult, ChatPrompts
+ |    +-- repository/         AIRepository (interface)
+ |    +-- usecase/            SendChatMessageUseCase, IsAiConfiguredUseCase
  +-- data/                    implementations of domain interfaces: remote APIs, repositories
  |    +-- di/                 DataModule (Hilt bindings)
  |    +-- logging/            AndroidAppLogger (the only user of android.util.Log)
+ |    +-- remote/openai/      OpenAiApi (Retrofit), Chat Completions DTOs, OpenAiErrorMapper
+ |    +-- repository/         AIRepositoryImpl
  +-- presentation/
       +-- navigation/         routes, TopLevelDestination, PocketAgentNavHost, PocketAgentApp (Scaffold + bottom bar)
       +-- components/         shared composables (PlaceholderContent)
@@ -82,8 +87,8 @@ Dependency direction. Arrows point at what a layer may import:
 ### MVVM in one screen
 
 1. `ChatViewModel` (`@HiltViewModel`) owns a private `MutableStateFlow<ChatUiState>` and exposes it read-only as `uiState: StateFlow<ChatUiState>`.
-2. The stateful `ChatScreen()` gets the ViewModel with `hiltViewModel()`, collects the state with `collectAsStateWithLifecycle()`, and passes it to the stateless `ChatScreen(uiState, onInputChange)`.
-3. A user action calls an ordinary ViewModel function (`onInputChange(text)`), which updates the state with `update { it.copy(...) }`.
+2. The stateful `ChatScreen()` gets the ViewModel with `hiltViewModel()`, collects the state with `collectAsStateWithLifecycle()`, and passes it to the stateless `ChatScreen(uiState, onInputChange, onSend, onRetry, onDismissError, onClear)`.
+3. A user action calls an ordinary ViewModel function (`onInputChange(text)`, `sendMessage()`, ...), which updates the state with `update { it.copy(...) }`.
 4. Compose redraws whatever reads the changed state.
 
 To add a feature `foo`, create `presentation/foo/` with `FooUiState` (an immutable data class), `FooViewModel` and the two `FooScreen` overloads. Add a route object to `Routes.kt` and a `composable<FooRoute>` entry to `PocketAgentNavHost`.
@@ -106,13 +111,93 @@ Routes are `@Serializable` objects (type-safe Navigation Compose). Tapping a tab
 | Domain is framework-independent | A `domain` file importing `android.*`, `androidx.*`, `retrofit2.*`, `okhttp3.*`, `presentation` or `data` |
 | View models live in presentation and are Hilt view models | A `*ViewModel` class outside `presentation`, or without `@HiltViewModel` |
 | Only the designated logger uses android Log | Any file other than `AndroidAppLogger` importing `android.util.Log` |
-| Only core config reads the OpenAI key from BuildConfig | Any file outside `core/config` mentioning `OPENAI_API_KEY` |
+| Only core config reads the OpenAI key from BuildConfig | Any file outside `core/config` mentioning `OPENAI_API_KEY` (comments included) |
+| Retrofit and OkHttp are used only in data and core network | Any file outside `data` and `core/network` importing `retrofit2.*` or `okhttp3.*` |
+| View models do not import core network | A file declaring a `*ViewModel` that imports `core.network` |
 
 Every rule also fails if its filter matches nothing, so a renamed package can't silently switch a rule off.
 
 ```sh
 ./gradlew :app:testDebugUnitTest --tests "*ArchitectureRulesTest"
 ```
+
+## AI Chat
+
+The Chat tab sends your prompt to OpenAI's **Chat Completions API** (`POST https://api.openai.com/v1/chat/completions`) and shows the reply. History lasts for the current app session only.
+
+For a walkthrough of the code and 10 interview questions with answers, see the phase guide **[docs/phase-2-ai-chat.md](docs/phase-2-ai-chat.md)**.
+
+### Request flow
+
+```
+ChatScreen ──sendMessage()──> ChatViewModel                       presentation
+                                 │ messages (user + assistant, no system message)
+                                 v
+                          SendChatMessageUseCase                  domain
+                                 │ [system] + messages
+                                 v
+                          AIRepository ──> AIRepositoryImpl       data
+                                 │ ChatMessage -> MessageDto, model, max_completion_tokens
+                                 v
+                          OpenAiApi (Retrofit, suspend)
+                                 │ OkHttp: OpenAiAuthInterceptor adds the Bearer key,
+                                 │         debug builds log (key redacted)
+                                 v
+                          api.openai.com
+                                 │ ChatCompletionResponse, or an exception
+                                 v
+       AiResult.Success(reply)  or  AiResult.Failure(AiError)  ──> ChatUiState
+```
+
+Nothing above `AIRepositoryImpl` sees HTTP, JSON or an exception: every outcome is an `AiResult`, and `when (result)` must handle both cases. The one exception that is never caught is `CancellationException`, so Clear really stops a pending request.
+
+The repository does not use `withContext(Dispatchers.IO)`: Retrofit's `suspend` functions already run the call on OkHttp's threads and only suspend the caller while waiting.
+
+### Message roles and resent history
+
+Each message has a role: `system` (the app's instructions, `ChatPrompts.SYSTEM`), `user` (what you typed) or `assistant` (the model's reply). The API is **stateless**: it remembers nothing between calls. So every request resends the system message followed by the whole conversation in order, and that is how the model can answer a follow-up like "give an example". `ChatViewModel` keeps the visible messages; `SendChatMessageUseCase` adds the system message in front of them on every call, so it is never stored or shown.
+
+### Reasoning-model parameters
+
+The default model, `gpt-5-mini`, is a **reasoning model**: it "thinks" in hidden reasoning tokens before writing the answer. Two consequences show up in the request (`ChatCompletionRequest`):
+
+- No `temperature` is sent. Reasoning models reject any value except the default.
+- The limit is `max_completion_tokens` (4096, `AIRepositoryImpl.MAX_COMPLETION_TOKENS`), not the older `max_tokens`, because it covers the hidden reasoning tokens as well as the visible reply.
+
+Replies can take tens of seconds, so the OpenAI client allows 60 s to read and 90 s for the whole call (`NetworkTimeouts`), and the screen shows "Thinking…" meanwhile.
+
+### `finish_reason` and `usage`
+
+Each choice in the response has a `finish_reason`: `stop` when the model finished, `length` when it hit `max_completion_tokens`. If a reply has no text, the app shows "The reply could not be used." with the reason, for example `(length)`, which usually means the reasoning used up the token budget. `usage` (prompt, completion and total tokens, which is what you are billed for) is parsed into `UsageDto` but not shown in the UI yet.
+
+### Errors
+
+`OpenAiErrorMapper` turns every failure into one `AiError`, and the Chat screen shows a plain-language message for each:
+
+| Error | Cause | What it means / what to do | Retry |
+|-------|-------|----------------------------|-------|
+| `MissingApiKey` | `OPENAI_API_KEY` is missing or blank; no request is made | Add the key to `local.properties` and rebuild | No |
+| `InvalidApiKey` | HTTP 401 | The key was rejected: check it | No |
+| `RateLimited` | HTTP 429, any code except `insufficient_quota` | Too many requests or tokens per minute: wait and retry | Yes |
+| `QuotaExceeded` | HTTP 429 with code `insufficient_quota` | The account has no credit: retrying does not help until you add some | Yes |
+| `Timeout` | A connect, read or write timeout, or the 90 s call timeout | The model was too slow: try again | Yes |
+| `NoNetwork` | Any other `IOException` (offline, DNS failure, refused connection) | Check the connection, then retry | Yes |
+| `Server(code)` | HTTP 5xx | A problem on OpenAI's side: try again later | Yes |
+| `InvalidResponse(detail)` | Another HTTP 4xx (with OpenAI's message), unparseable JSON, or a reply with no text | Read the detail; see the model hint below | Yes |
+
+Retry resends the same conversation; your message is not added twice.
+
+**`model_not_found`:** if your account cannot use the configured model, OpenAI answers HTTP 404 and the error card shows its message, "The model `...` does not exist or you do not have access to it." Set `OPENAI_MODEL` in `local.properties` to a model you can use, and rebuild.
+
+### Debug-only, redacted HTTP logging
+
+Debug builds log every OpenAI request and response at `Level.BODY` through `AppLogger`, with the tag `OpenAI-HTTP` (filter logcat with `tag:OpenAI-HTTP`), so you can see the real JSON. The `Authorization` header is redacted, so the key never appears. Note that prompts and replies do appear in debug logcat. Release builds add no logging interceptor at all.
+
+### Known limits
+
+- **History grows without limit.** Every request resends the whole conversation, so long chats cost more tokens and could eventually exceed the model's context window. Nothing trims the history; use **Clear conversation** to start over.
+- **Session only.** The conversation survives tab switches and rotation but not the app process being killed; nothing is saved.
+- **No streaming yet.** The whole reply arrives at once; Phase 3 streams it token by token.
 
 ## Tests
 
@@ -123,7 +208,17 @@ Every rule also fails if its filter matches nothing, so a renamed package can't 
 | `presentation/navigation/TopLevelDestinationTest` | Tab labels and order |
 | `presentation/theme/PocketAgentThemeTest` | Light/dark fallback palette follows the system setting |
 | `presentation/components/PlaceholderContentTest` | Placeholder title, description and phase |
-| `presentation/PlaceholderViewModelsTest` | Initial state of the five ViewModels, Chat input updates |
+| `presentation/PlaceholderViewModelsTest` | Initial state of the four placeholder ViewModels |
+| `core/network/NetworkFactoryTest` | Default timeouts, JSON ignores unknown keys and omits nulls |
+| `core/network/OpenAiAuthInterceptorTest` | `Authorization: Bearer` only on the OpenAI client (MockWebServer) |
+| `core/network/HttpLoggingTest` | Debug logging sees the request but never the key |
+| `data/remote/openai/OpenAiApiTest` | Request path, method and JSON body; success and error bodies parse (MockWebServer) |
+| `data/remote/openai/OpenAiErrorMapperTest` | Every HTTP status and exception to its `AiError` |
+| `data/repository/AIRepositoryImplTest` | Success and every error kind end to end, including malformed JSON, empty `choices` and a timeout (MockWebServer) |
+| `data/repository/AIRepositoryImplUnitTest` | No API call without a key; cancellation is rethrown (MockK) |
+| `domain/usecase/SendChatMessageUseCaseTest` | System message first, then history in order; invalid history rejected without a call |
+| `presentation/chat/ChatViewModelTest` | Send, retry without duplicates, Clear dropping a late reply, blank input, missing key (`MainDispatcherRule`) |
+| `presentation/chat/ChatScreenTest` | Bubbles, auto-scroll, Thinking row, error card and Retry rules, missing-key banner, Send and Clear states (Robolectric) |
 | `konsist/ArchitectureRulesTest` | Layer boundaries (see above) |
 
 ```sh

@@ -12,8 +12,24 @@
     <string name="placeholder_coming_in_phase">Coming in Phase %1$d</string>
 
     <string name="chat_title">AI Chat</string>
-    <string name="chat_description">Send prompts to an OpenAI model and watch the reply stream in, token by token.</string>
     <string name="chat_input_label">Your message</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_clear">Clear conversation</string>
+    <string name="chat_thinking">Thinking…</string>
+    <string name="chat_retry">Retry</string>
+    <string name="chat_dismiss">Dismiss</string>
+    <string name="chat_missing_key_title">No API key configured</string>
+    <string name="chat_missing_key_body">Add OPENAI_API_KEY=your-key to local.properties, then rebuild the app.</string>
+
+    <!-- AI errors (spec ai-error-handling): plain language, each says what to do next. -->
+    <string name="ai_error_missing_key">No API key is configured. Add OPENAI_API_KEY to local.properties and rebuild the app.</string>
+    <string name="ai_error_invalid_key">The API key was rejected. Check OPENAI_API_KEY in local.properties.</string>
+    <string name="ai_error_rate_limited">Too many requests right now. Wait a moment, then retry.</string>
+    <string name="ai_error_quota_exceeded">Your OpenAI account has no remaining credit. Add credit in the OpenAI dashboard; retrying will not help until then.</string>
+    <string name="ai_error_timeout">The model took too long to answer. Try again.</string>
+    <string name="ai_error_no_network">Can\'t reach OpenAI. Check your internet connection, then retry.</string>
+    <string name="ai_error_server">OpenAI had a problem on its side (HTTP %1$d). Try again in a moment.</string>
+    <string name="ai_error_invalid_response">The reply could not be used.</string>
 
     <string name="agent_title">AI Agent</string>
     <string name="agent_description">Let the model call registered Kotlin tools that fetch products and users from DummyJSON.</string>

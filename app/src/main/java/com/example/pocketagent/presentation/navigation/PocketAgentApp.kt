@@ -1,5 +1,6 @@
 package com.example.pocketagent.presentation.navigation
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -46,7 +47,14 @@ fun PocketAgentApp(navController: NavHostController = rememberNavController()) {
             }
         },
     ) { innerPadding ->
-        PocketAgentNavHost(navController = navController, modifier = Modifier.padding(innerPadding))
+        // padding() keeps screens clear of the status bar and the bottom bar. consumeWindowInsets()
+        // then tells the screens those insets are already handled, so a screen's own TopAppBar
+        // does not pad for the status bar again, and Chat's imePadding() only adds the part of
+        // the keyboard that is taller than the bottom bar (design D8).
+        PocketAgentNavHost(
+            navController = navController,
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
+        )
     }
 }
 

@@ -1,0 +1,27 @@
+package com.example.pocketagent.presentation.chat
+
+import androidx.annotation.StringRes
+import com.example.pocketagent.R
+import com.example.pocketagent.domain.model.AiError
+
+/**
+ * The plain-language message for each [AiError] kind (spec ai-error-handling, design D8).
+ * `when` over the sealed interface has no `else`, so a new error kind will not compile until
+ * it gets a message here.
+ */
+@StringRes
+fun AiError.messageRes(): Int =
+    when (this) {
+        AiError.MissingApiKey -> R.string.ai_error_missing_key
+        AiError.InvalidApiKey -> R.string.ai_error_invalid_key
+        AiError.RateLimited -> R.string.ai_error_rate_limited
+        AiError.QuotaExceeded -> R.string.ai_error_quota_exceeded
+        AiError.Timeout -> R.string.ai_error_timeout
+        AiError.NoNetwork -> R.string.ai_error_no_network
+        is AiError.Server -> R.string.ai_error_server
+        is AiError.InvalidResponse -> R.string.ai_error_invalid_response
+    }
+
+/** Retrying cannot fix a missing or rejected key, so those errors offer no Retry. */
+val AiError.canRetry: Boolean
+    get() = this !is AiError.MissingApiKey && this !is AiError.InvalidApiKey

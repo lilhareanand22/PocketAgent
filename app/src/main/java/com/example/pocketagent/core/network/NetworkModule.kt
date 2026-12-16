@@ -2,6 +2,7 @@ package com.example.pocketagent.core.network
 
 import com.example.pocketagent.BuildConfig
 import com.example.pocketagent.core.config.AppConfig
+import com.example.pocketagent.data.remote.openai.OpenAiApi
 import com.example.pocketagent.domain.logging.AppLogger
 import dagger.Module
 import dagger.Provides
@@ -10,6 +11,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
+import retrofit2.create
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -59,4 +61,11 @@ object NetworkModule {
         json: Json,
         appConfig: AppConfig,
     ): Retrofit = createRetrofit(appConfig.openAiBaseUrl, client, json)
+
+    /** Retrofit generates the [OpenAiApi] implementation from the interface's annotations. */
+    @Provides
+    @Singleton
+    fun provideOpenAiApi(
+        @OpenAi retrofit: Retrofit,
+    ): OpenAiApi = retrofit.create()
 }

@@ -1,7 +1,9 @@
 package com.example.pocketagent.data.di
 
 import com.example.pocketagent.data.logging.AndroidAppLogger
+import com.example.pocketagent.data.repository.AIRepositoryImpl
 import com.example.pocketagent.domain.logging.AppLogger
+import com.example.pocketagent.domain.repository.AIRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -18,4 +20,8 @@ abstract class DataModule {
     @Binds
     @Singleton
     abstract fun bindAppLogger(impl: AndroidAppLogger): AppLogger
+
+    @Binds
+    @Singleton
+    abstract fun bindAIRepository(impl: AIRepositoryImpl): AIRepository
 }

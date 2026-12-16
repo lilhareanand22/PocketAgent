@@ -2,7 +2,6 @@ package com.example.pocketagent.presentation
 
 import com.example.pocketagent.R
 import com.example.pocketagent.presentation.agent.AgentViewModel
-import com.example.pocketagent.presentation.chat.ChatViewModel
 import com.example.pocketagent.presentation.evaluation.EvaluationViewModel
 import com.example.pocketagent.presentation.guardrails.GuardrailsViewModel
 import com.example.pocketagent.presentation.structuredoutput.StructuredOutputViewModel
@@ -10,20 +9,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Initial state of the five placeholder ViewModels. Plain JVM tests: the ViewModels have
- * no dependencies yet and read their state straight from `uiState.value`.
+ * Initial state of the four placeholder ViewModels (Chat has its own ChatViewModelTest since
+ * Phase 2). Plain JVM tests: the ViewModels have no dependencies yet and read their state
+ * straight from `uiState.value`.
  */
 class PlaceholderViewModelsTest {
-    @Test
-    fun `chat starts with its title, phase 2 and an empty input`() {
-        val state = ChatViewModel().uiState.value
-
-        assertEquals(R.string.chat_title, state.titleRes)
-        assertEquals(R.string.chat_description, state.descriptionRes)
-        assertEquals(2, state.phase)
-        assertEquals("", state.input)
-    }
-
     @Test
     fun `agent starts with its title and phase 4`() {
         val state = AgentViewModel().uiState.value
@@ -58,14 +48,5 @@ class PlaceholderViewModelsTest {
         assertEquals(R.string.evaluation_title, state.titleRes)
         assertEquals(R.string.evaluation_description, state.descriptionRes)
         assertEquals(7, state.phase)
-    }
-
-    @Test
-    fun `chat input change updates the state`() {
-        val viewModel = ChatViewModel()
-
-        viewModel.onInputChange("Show me all products")
-
-        assertEquals("Show me all products", viewModel.uiState.value.input)
     }
 }

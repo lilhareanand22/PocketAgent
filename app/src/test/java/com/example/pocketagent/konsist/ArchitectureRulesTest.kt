@@ -17,6 +17,9 @@ private const val VIEW_MODEL_MESSAGE = "A ViewModel belongs to a screen and is c
 private const val LOGGING_MESSAGE =
     "Log through AppLogger, so nothing sensitive (like the API key) is logged by accident"
 private const val API_KEY_MESSAGE = "Read the key through AppConfig, which never prints it"
+private const val NETWORKING_MESSAGE =
+    "HTTP details stay in data and core.network; other layers see only domain types and AiResult"
+private const val VIEW_MODEL_NETWORK_MESSAGE = "ViewModels call use cases, never the network stack"
 
 /**
  * Layer-boundary rules (design D7). Konsist reads the production Kotlin sources and fails
@@ -90,6 +93,30 @@ class ArchitectureRulesTest {
             .filterNot { it.packagee?.name == "$ROOT_PACKAGE.core.config" }
             .assertFalse(additionalMessage = API_KEY_MESSAGE) {
                 it.text.contains("OPENAI_API_KEY")
+            }
+    }
+
+    @Test
+    fun `retrofit and okhttp are used only in data and core network`() {
+        val allowed = listOf("$ROOT_PACKAGE.data", "$ROOT_PACKAGE.core.network")
+        val networking = listOf("retrofit2.", "okhttp3.")
+        scope.files
+            .filter { file -> file.imports.any { import -> networking.any { import.name.startsWith(it) } } }
+            .requireNotEmpty("networking imports")
+            .assertTrue(additionalMessage = NETWORKING_MESSAGE) { file ->
+                val pkg = file.packagee?.name.orEmpty()
+                allowed.any { pkg == it || pkg.startsWith("$it.") }
+            }
+    }
+
+    @Test
+    fun `view models do not import core network`() {
+        scope.files
+            .filter { file -> file.classes().any { it.name.endsWith("ViewModel") } }
+            .requireNotEmpty("view model files")
+            .flatMap { it.imports }
+            .assertFalse(additionalMessage = VIEW_MODEL_NETWORK_MESSAGE) { import ->
+                import.name.startsWith("$ROOT_PACKAGE.core.network.")
             }
     }
 }

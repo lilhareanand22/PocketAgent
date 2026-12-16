@@ -1,0 +1,90 @@
+package com.example.pocketagent.data.repository
+
+import com.example.pocketagent.core.config.AppConfig
+import com.example.pocketagent.data.remote.openai.ChatCompletionRequest
+import com.example.pocketagent.data.remote.openai.ChatCompletionResponse
+import com.example.pocketagent.data.remote.openai.MessageDto
+import com.example.pocketagent.data.remote.openai.OpenAiApi
+import com.example.pocketagent.data.remote.openai.OpenAiErrorMapper
+import com.example.pocketagent.domain.model.AiError
+import com.example.pocketagent.domain.model.AiResult
+import com.example.pocketagent.domain.model.ChatMessage
+import com.example.pocketagent.domain.model.ChatRole
+import com.example.pocketagent.domain.repository.AIRepository
+import kotlinx.coroutines.CancellationException
+import javax.inject.Inject
+
+/**
+ * [AIRepository] backed by OpenAI's Chat Completions API (design D6).
+ *
+ * Its job is translation in both directions: domain messages to DTOs on the way out, and the
+ * reply, or anything thrown, back to an [AiResult] on the way in. Nothing above this class
+ * sees HTTP, JSON or an exception.
+ *
+ * No `withContext(Dispatchers.IO)`: [OpenAiApi] is a Retrofit `suspend` function, which already
+ * runs the call on OkHttp's threads and only suspends the caller while it waits.
+ */
+class AIRepositoryImpl
+    @Inject
+    constructor(
+        private val api: OpenAiApi,
+        private val appConfig: AppConfig,
+        private val errorMapper: OpenAiErrorMapper,
+    ) : AIRepository {
+        override fun isConfigured(): Boolean = appConfig.hasOpenAiApiKey
+
+        // Catching Exception is deliberate: every failure must become a typed AiError (design D6).
+        // CancellationException is caught first and rethrown, so it is never turned into an error.
+        @Suppress("TooGenericExceptionCaught")
+        override suspend fun complete(messages: List<ChatMessage>): AiResult<ChatMessage> {
+            // Without a key OpenAI would answer 401; stopping here spends no request at all.
+            if (!appConfig.hasOpenAiApiKey) return AiResult.Failure(AiError.MissingApiKey)
+
+            return try {
+                api.createChatCompletion(request(messages)).toResult()
+            } catch (e: CancellationException) {
+                // The caller's coroutine was cancelled (for example by Clear): let it stop.
+                throw e
+            } catch (e: Exception) {
+                AiResult.Failure(errorMapper.map(e))
+            }
+        }
+
+        private fun request(messages: List<ChatMessage>): ChatCompletionRequest =
+            ChatCompletionRequest(
+                model = appConfig.openAiModel,
+                messages = messages.map { it.toDto() },
+                maxCompletionTokens = MAX_COMPLETION_TOKENS,
+            )
+
+        /** The text of `choices[0]` as the assistant's reply, or [AiError.InvalidResponse] if there is none. */
+        private fun ChatCompletionResponse.toResult(): AiResult<ChatMessage> {
+            val choice = choices.firstOrNull()
+            val text = choice?.message?.content
+            // HTTP 200 but nothing to show. finish_reason "length" means the token limit was
+            // used up, often by a reasoning model's hidden reasoning, before any visible text.
+            return if (text.isNullOrBlank()) {
+                val reason = choice?.finishReason ?: "no choices"
+                AiResult.Failure(AiError.InvalidResponse(detail = "The reply had no text ($reason)."))
+            } else {
+                AiResult.Success(ChatMessage(role = ChatRole.ASSISTANT, content = text))
+            }
+        }
+
+        private fun ChatMessage.toDto(): MessageDto = MessageDto(role = role.wireName(), content = content)
+
+        private fun ChatRole.wireName(): String =
+            when (this) {
+                ChatRole.SYSTEM -> "system"
+                ChatRole.USER -> "user"
+                ChatRole.ASSISTANT -> "assistant"
+            }
+
+        companion object {
+            /**
+             * Upper bound for one reply, counting a reasoning model's hidden reasoning tokens as
+             * well as the visible answer, so it is set well above a typical chat answer.
+             */
+            const val MAX_COMPLETION_TOKENS = 4096
+        }
+    }
