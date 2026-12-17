@@ -1,8 +1,10 @@
 package com.example.pocketagent.domain.repository
 
+import com.example.pocketagent.domain.model.AgentMessage
 import com.example.pocketagent.domain.model.AiResult
 import com.example.pocketagent.domain.model.ChatMessage
 import com.example.pocketagent.domain.model.ChatStreamEvent
+import com.example.pocketagent.domain.model.ToolDefinition
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -27,6 +29,16 @@ interface AIRepository {
      * It never throws, except `CancellationException`.
      */
     fun streamCompletion(messages: List<ChatMessage>): Flow<ChatStreamEvent>
+
+    /**
+     * One round of the agent (Phase 4): sends [messages] (system message first) with the [tools]
+     * the model may call, and returns its reply, which is an answer, tool calls, or both.
+     * Never throws, except `CancellationException`.
+     */
+    suspend fun completeWithTools(
+        messages: List<AgentMessage>,
+        tools: List<ToolDefinition>,
+    ): AiResult<AgentMessage.Assistant>
 
     /** True when an API key is configured, so a request can be made at all. */
     fun isConfigured(): Boolean

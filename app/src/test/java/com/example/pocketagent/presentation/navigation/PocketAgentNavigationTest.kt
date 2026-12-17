@@ -19,6 +19,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.pocketagent.MainActivity
+import com.example.pocketagent.presentation.agent.AGENT_INPUT_TAG
 import com.example.pocketagent.presentation.chat.CHAT_INPUT_TAG
 import com.example.pocketagent.presentation.chat.CHAT_STREAM_TOGGLE_TAG
 import com.example.pocketagent.presentation.theme.PocketAgentTheme
@@ -134,6 +135,24 @@ class PocketAgentNavigationTest {
         tab("Chat").performClick()
 
         composeRule.onNodeWithTag(CHAT_STREAM_TOGGLE_TAG).assertIsOff()
+    }
+
+    /**
+     * The Agent conversation lives in AgentViewModel, which is kept while the tab is switched away
+     * (spec agent-tool-calling, "Session-only agent conversation"). The typed question shows the
+     * ViewModel survived. A run with real step cards needs the network, so that part is checked
+     * on the emulator (task 8.1) instead.
+     */
+    @Test
+    fun `agent text survives switching tabs`() {
+        tab("Agent").performClick()
+        composeRule.onNodeWithTag(AGENT_INPUT_TAG).performTextInput("Who is user 5?")
+
+        tab("Chat").performClick()
+        composeRule.onNodeWithText("AI Chat").assertIsDisplayed()
+        tab("Agent").performClick()
+
+        composeRule.onNodeWithTag(AGENT_INPUT_TAG).assertTextContains("Who is user 5?")
     }
 
     /**

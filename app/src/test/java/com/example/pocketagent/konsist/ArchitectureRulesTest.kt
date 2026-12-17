@@ -20,6 +20,8 @@ private const val API_KEY_MESSAGE = "Read the key through AppConfig, which never
 private const val NETWORKING_MESSAGE =
     "HTTP details stay in data and core.network; other layers see only domain types and AiResult"
 private const val VIEW_MODEL_NETWORK_MESSAGE = "ViewModels call use cases, never the network stack"
+private const val TOOL_MESSAGE =
+    "Agent tools live in data.tools and end in 'Tool', so every tool the model can run is in one place"
 
 /**
  * Layer-boundary rules (design D7). Konsist reads the production Kotlin sources and fails
@@ -117,6 +119,17 @@ class ArchitectureRulesTest {
             .flatMap { it.imports }
             .assertFalse(additionalMessage = VIEW_MODEL_NETWORK_MESSAGE) { import ->
                 import.name.startsWith("$ROOT_PACKAGE.core.network.")
+            }
+    }
+
+    @Test
+    fun `agent tools live in data tools and end in Tool`() {
+        scope
+            .classes()
+            .filter { it.hasParentWithName("AgentTool") }
+            .requireNotEmpty("agent tools")
+            .assertTrue(additionalMessage = TOOL_MESSAGE) {
+                it.resideInPackage("$ROOT_PACKAGE.data.tools..") && it.name.endsWith("Tool")
             }
     }
 }

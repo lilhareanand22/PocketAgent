@@ -5,6 +5,7 @@ import com.example.pocketagent.core.network.createJson
 import com.example.pocketagent.data.remote.openai.OpenAiApi
 import com.example.pocketagent.data.remote.openai.OpenAiErrorMapper
 import com.example.pocketagent.data.remote.openai.OpenAiStreamingClient
+import com.example.pocketagent.domain.model.AgentMessage
 import com.example.pocketagent.domain.model.AiError
 import com.example.pocketagent.domain.model.AiResult
 import com.example.pocketagent.domain.model.ChatMessage
@@ -41,6 +42,15 @@ class AIRepositoryImplUnitTest {
     fun `a blank key returns missing key without calling the api`() =
         runTest {
             val result = repository(key = "   ").complete(history)
+
+            assertEquals(AiResult.Failure(AiError.MissingApiKey), result)
+            coVerify(exactly = 0) { api.createChatCompletion(any()) }
+        }
+
+    @Test
+    fun `an agent round with a blank key returns missing key without calling the api`() =
+        runTest {
+            val result = repository(key = "").completeWithTools(listOf(AgentMessage.User("Hi")), emptyList())
 
             assertEquals(AiResult.Failure(AiError.MissingApiKey), result)
             coVerify(exactly = 0) { api.createChatCompletion(any()) }

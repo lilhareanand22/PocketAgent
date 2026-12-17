@@ -32,6 +32,23 @@ class NetworkFactoryTest {
         assertSame("shares the connection pool", openAi.connectionPool, streaming.connectionPool)
     }
 
+    @Test
+    fun `dummyjson client has only the logging interceptor and shares the base pool`() {
+        val logging = Interceptor { chain -> chain.proceed(chain.request()) }
+        val base = createBaseOkHttpClient()
+
+        val dummyJson = createDummyJsonOkHttpClient(base, logging)
+
+        assertEquals("no auth interceptor", listOf(logging), dummyJson.interceptors)
+        assertEquals(90_000, dummyJson.callTimeoutMillis)
+        assertSame(base.connectionPool, dummyJson.connectionPool)
+    }
+
+    @Test
+    fun `dummyjson client without logging has no interceptors`() {
+        assertEquals(emptyList<Interceptor>(), createDummyJsonOkHttpClient(createBaseOkHttpClient(), null).interceptors)
+    }
+
     @Serializable
     private data class Sample(
         val id: String,

@@ -68,6 +68,19 @@ fun createOpenAiStreamingOkHttpClient(openAiClient: OkHttpClient): OkHttpClient 
         .callTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 
+/**
+ * The DummyJSON client for the agent's tools (Phase 4, design D7): the base client plus, in debug
+ * builds, logging. It has no auth interceptor, so the OpenAI key can never be sent to DummyJSON.
+ */
+fun createDummyJsonOkHttpClient(
+    baseClient: OkHttpClient,
+    loggingInterceptor: Interceptor?,
+): OkHttpClient =
+    baseClient
+        .newBuilder()
+        .apply { if (loggingInterceptor != null) addInterceptor(loggingInterceptor) }
+        .build()
+
 /** A Retrofit instance that turns JSON bodies into @Serializable classes with [json]. */
 fun createRetrofit(
     baseUrl: String,

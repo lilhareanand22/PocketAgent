@@ -19,8 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -30,7 +28,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +44,8 @@ import com.example.pocketagent.R
 import com.example.pocketagent.domain.model.AiError
 import com.example.pocketagent.domain.model.ChatMessage
 import com.example.pocketagent.domain.model.ChatRole
+import com.example.pocketagent.presentation.components.AiErrorCard
+import com.example.pocketagent.presentation.components.MissingKeyBanner
 import com.example.pocketagent.presentation.theme.PocketAgentTheme
 
 const val CHAT_INPUT_TAG = "chat_input"
@@ -55,9 +54,6 @@ const val CHAT_THINKING_TAG = "chat_thinking"
 const val CHAT_ERROR_TAG = "chat_error"
 const val CHAT_MISSING_KEY_TAG = "chat_missing_key"
 const val CHAT_STREAM_TOGGLE_TAG = "chat_stream_toggle"
-
-/** Outer padding of the banner and error cards. */
-private val CardPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
 
 /** Stateful entry point used by the NavHost: gets the ViewModel from Hilt and collects its state. */
 @Composable
@@ -102,14 +98,21 @@ fun ChatScreen(
             canToggle = !uiState.isSending,
             onStreamingChange = onStreamingChange,
         )
-        if (!uiState.isConfigured) MissingKeyBanner()
+        if (!uiState.isConfigured) MissingKeyBanner(modifier = Modifier.testTag(CHAT_MISSING_KEY_TAG))
         MessageList(
             messages = uiState.messages,
             // "Thinking..." only until the first streamed text arrives; then the bubble itself grows.
             showThinking = uiState.isSending && !uiState.isStreamingReply,
             modifier = Modifier.weight(1f),
         )
-        uiState.error?.let { ErrorCard(error = it, onRetry = onRetry, onDismiss = onDismissError) }
+        uiState.error?.let {
+            AiErrorCard(
+                error = it,
+                onRetry = onRetry,
+                onDismiss = onDismissError,
+                modifier = Modifier.testTag(CHAT_ERROR_TAG),
+            )
+        }
         InputRow(
             input = uiState.input,
             canSend = uiState.canSend,
@@ -145,19 +148,6 @@ private fun ChatTopBar(
             }
         },
     )
-}
-
-@Composable
-private fun MissingKeyBanner() {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        modifier = Modifier.fillMaxWidth().padding(CardPadding).testTag(CHAT_MISSING_KEY_TAG),
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.chat_missing_key_title), style = MaterialTheme.typography.titleSmall)
-            Text(stringResource(R.string.chat_missing_key_body), style = MaterialTheme.typography.bodyMedium)
-        }
-    }
 }
 
 @Composable
@@ -235,35 +225,6 @@ private fun ThinkingRow() {
     ) {
         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
         Text(stringResource(R.string.chat_thinking), style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun ErrorCard(
-    error: AiError,
-    onRetry: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val message =
-        if (error is AiError.Server) {
-            stringResource(error.messageRes(), error.code)
-        } else {
-            stringResource(error.messageRes())
-        }
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        modifier = Modifier.fillMaxWidth().padding(CardPadding).testTag(CHAT_ERROR_TAG),
-    ) {
-        Column(modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 8.dp)) {
-            Text(message, style = MaterialTheme.typography.bodyMedium)
-            // The provider's own short message, for example "The model ... does not exist".
-            val detail = (error as? AiError.InvalidResponse)?.detail
-            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall)
-            Row(modifier = Modifier.align(Alignment.End)) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_dismiss)) }
-                if (error.canRetry) TextButton(onClick = onRetry) { Text(stringResource(R.string.chat_retry)) }
-            }
-        }
     }
 }
 

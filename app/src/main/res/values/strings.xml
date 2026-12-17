@@ -37,7 +37,17 @@
     <string name="ai_error_invalid_response">The reply could not be used.</string>
 
     <string name="agent_title">AI Agent</string>
-    <string name="agent_description">Let the model call registered Kotlin tools that fetch products and users from DummyJSON.</string>
+    <string name="agent_description">Ask about products or users. The model calls Kotlin tools that fetch them from DummyJSON, then answers.</string>
+    <string name="agent_examples">Try \"Find me a laptop under $1000\" or \"Who is user 5?\"</string>
+    <string name="agent_input_label">Your question</string>
+    <string name="agent_thinking">Thinking…</string>
+    <string name="agent_running_tool">Running %1$s…</string>
+    <string name="agent_step_failed">Failed</string>
+    <string name="agent_step_arguments">Arguments</string>
+    <string name="agent_step_error">Error</string>
+    <string name="agent_step_expand">Show details</string>
+    <string name="agent_step_collapse">Hide details</string>
+    <string name="agent_step_limit">The agent stopped after %1$d steps without an answer. Try a more specific question.</string>
 
     <string name="structured_title">Structured Output</string>
     <string name="structured_description">Ask for JSON that matches a schema and parse it into Kotlin data classes.</string>

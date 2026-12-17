@@ -2,6 +2,7 @@ package com.example.pocketagent.data.remote.openai
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /*
  * Wire format of OpenAI's Chat Completions API (design D1). Only the fields the app uses are
@@ -30,6 +31,18 @@ data class ChatCompletionRequest(
     val stream: Boolean? = null,
     @SerialName("stream_options")
     val streamOptions: StreamOptionsDto? = null,
+    /**
+     * The functions the model may ask to call (Phase 4). Left out (null) by Chat, so its request
+     * bodies are unchanged.
+     */
+    val tools: List<ToolDto>? = null,
+    /**
+     * How much hidden reasoning a reasoning model does. Only agent requests set it, to `none`:
+     * reasoning models reject function tools on Chat Completions unless reasoning is off
+     * (Phase 4, design D1). Chat leaves it out, so the model's default applies there.
+     */
+    @SerialName("reasoning_effort")
+    val reasoningEffort: String? = null,
 )
 
 /** `include_usage = true` adds a last chunk with token usage and no choices. */
@@ -39,12 +52,58 @@ data class StreamOptionsDto(
     val includeUsage: Boolean,
 )
 
-/** One message. [role] is `system`, `user` or `assistant`. */
+/** One message. [role] is `system`, `user`, `assistant` or (Phase 4) `tool`. */
 @Serializable
 data class MessageDto(
     val role: String,
-    /** Nullable because an assistant message can, in later phases, carry tool calls and no text. */
+    /** Nullable because an assistant message that calls tools usually has no text. */
     val content: String? = null,
+    /** The tools an assistant message asks to run (Phase 4). */
+    @SerialName("tool_calls")
+    val toolCalls: List<ToolCallDto>? = null,
+    /** On a `tool` message: the id of the call this message answers. */
+    @SerialName("tool_call_id")
+    val toolCallId: String? = null,
+)
+
+/*
+ * Tool (function) calling, Phase 4 design D1.
+ *
+ * Every `type` below is a required parameter with no default value on purpose: the shared Json
+ * does not set encodeDefaults, so `val type: String = "function"` would be left out of the body,
+ * and OpenAI rejects a tool without its type.
+ */
+
+/** One entry of the request's `tools` list. [type] is always `function`. */
+@Serializable
+data class ToolDto(
+    val type: String,
+    val function: FunctionDefinitionDto,
+)
+
+/** A function the model may call: its name, when to use it, and a JSON Schema of its arguments. */
+@Serializable
+data class FunctionDefinitionDto(
+    val name: String,
+    val description: String,
+    val parameters: JsonObject,
+    /** `true` makes the model's arguments follow [parameters] exactly (structured outputs). */
+    val strict: Boolean? = null,
+)
+
+/** One tool call in an assistant message. [type] is always `function`. */
+@Serializable
+data class ToolCallDto(
+    val id: String,
+    val type: String,
+    val function: FunctionCallDto,
+)
+
+/** Which function to run, with its arguments as JSON *text* (it may be invalid JSON). */
+@Serializable
+data class FunctionCallDto(
+    val name: String,
+    val arguments: String,
 )
 
 /** A successful reply. */
