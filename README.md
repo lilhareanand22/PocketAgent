@@ -12,7 +12,7 @@ It talks to the **OpenAI API** directly from the device (no custom backend) and 
 | Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions | 6 |
 | Eval Lab | Predefined evaluation cases with PASS / FAIL results | 7 |
 
-The app is built one phase at a time (full plan: **[docs/roadmap.md](docs/roadmap.md)**). **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2 (current)** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)).
+The app is built one phase at a time (full plan: **[docs/roadmap.md](docs/roadmap.md)**). **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)), and **Phase 3** streams its replies. **Phase 4 (current)** makes the Agent tab an agent that calls Kotlin tools (see [AI Agent](#ai-agent-phase-4)).
 
 ## Setup
 
@@ -60,17 +60,21 @@ com.example.pocketagent
  |    +-- common/             shared helpers (when needed)
  +-- domain/                  pure Kotlin: models, repository interfaces, use cases, tools
  |    +-- logging/            AppLogger (interface)
- |    +-- model/              ChatMessage, ChatRole, AiError, AiResult, ChatPrompts
+ |    +-- agent/              AgentTool (the tool contract), ToolRegistry
+ |    +-- model/              ChatMessage, ChatRole, AiError, AiResult, ChatPrompts, ChatStreamEvent,
+ |    |                       AgentModels (AgentMessage, ToolCall, ToolOutcome, AgentEvent, ...), AgentPrompts
  |    +-- repository/         AIRepository (interface)
- |    +-- usecase/            SendChatMessageUseCase, IsAiConfiguredUseCase
+ |    +-- usecase/            SendChatMessageUseCase, StreamChatMessageUseCase, RunAgentUseCase, IsAiConfiguredUseCase
  +-- data/                    implementations of domain interfaces: remote APIs, repositories
- |    +-- di/                 DataModule (Hilt bindings)
+ |    +-- di/                 DataModule (Hilt bindings), ToolModule (@IntoSet tool registrations)
  |    +-- logging/            AndroidAppLogger (the only user of android.util.Log)
- |    +-- remote/openai/      OpenAiApi (Retrofit), Chat Completions DTOs, OpenAiErrorMapper
- |    +-- repository/         AIRepositoryImpl
+ |    +-- remote/openai/      OpenAiApi (Retrofit), Chat Completions + tool DTOs, OpenAiStreamingClient, OpenAiErrorMapper
+ |    +-- remote/dummyjson/   DummyJsonApi (Retrofit), product and user DTOs
+ |    +-- repository/         AIRepositoryImpl, AgentMessageMapping
+ |    +-- tools/              SearchProductsTool, GetUserTool, shared DummyJSON failure mapping
  +-- presentation/
       +-- navigation/         routes, TopLevelDestination, PocketAgentNavHost, PocketAgentApp (Scaffold + bottom bar)
-      +-- components/         shared composables (PlaceholderContent)
+      +-- components/         shared composables (PlaceholderContent, MissingKeyBanner, error cards, AiError messages)
       +-- theme/              Material 3 theme: light/dark, dynamic color on Android 12+
       +-- chat/ agent/ structuredoutput/ guardrails/ evaluation/
                               one package per tab: XxxScreen, XxxViewModel, XxxUiState
@@ -114,6 +118,7 @@ Routes are `@Serializable` objects (type-safe Navigation Compose). Tapping a tab
 | Only core config reads the OpenAI key from BuildConfig | Any file outside `core/config` mentioning `OPENAI_API_KEY` (comments included) |
 | Retrofit and OkHttp are used only in data and core network | Any file outside `data` and `core/network` importing `retrofit2.*` or `okhttp3.*` (this includes `okhttp3.sse.*`, the streaming library) |
 | View models do not import core network | A file declaring a `*ViewModel` that imports `core.network` |
+| Agent tools live in data tools and end in Tool | A class implementing `AgentTool` outside `data.tools`, or whose name does not end in `Tool` |
 
 Every rule also fails if its filter matches nothing, so a renamed package can't silently switch a rule off.
 
@@ -249,17 +254,99 @@ An error **before** the first text (401, 429, 5xx, no network) shows the same er
 
 **Logging.** Debug HTTP logging still redacts the `Authorization` header. The logging interceptor logs the request and the response headers; streamed chunks are read by okhttp-sse directly.
 
+## AI Agent (Phase 4)
+
+The Agent tab answers questions about products and users by letting the model **call Kotlin functions (tools)**. The model never touches DummyJSON itself: it asks the app to run a tool, the app runs it and sends the result back, and only then does the model answer. For a walkthrough and 10 interview questions, see **[docs/phase-4-agent-tools.md](docs/phase-4-agent-tools.md)**.
+
+### Tool calling on the wire
+
+The request is a normal Chat Completions call (one-shot, not streamed) with a `tools` list. Each tool is a name, a description of when to use it, and a JSON Schema of its arguments:
+
+```json
+"tools": [{"type": "function", "function": {
+  "name": "get_user",
+  "description": "Fetch one user's public profile by numeric id: ...",
+  "parameters": {"type": "object", "properties": {"id": {"type": "integer", "description": "..."}},
+                 "required": ["id"], "additionalProperties": false},
+  "strict": true}}]
+```
+
+When the model wants data it replies with `finish_reason: "tool_calls"` and no text:
+
+```json
+{"role": "assistant", "content": null,
+ "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_user", "arguments": "{\"id\":5}"}}]}
+```
+
+`arguments` is JSON **text** written by the model, so the app parses and validates it. The app runs the tool and sends the whole conversation again, with the assistant's tool-call message unchanged and one `tool` message per call:
+
+```json
+{"role": "tool", "tool_call_id": "call_1", "content": "{\"id\":5,\"firstName\":\"Emma\", ...}"}
+```
+
+`strict: true` makes the model's arguments follow the schema. The schemas meet strict mode's rules: every property is required, and `additionalProperties` is `false`.
+
+**`reasoning_effort: "none"`.** Agent requests also send `"reasoning_effort": "none"`. The configured reasoning model rejects function tools on Chat Completions otherwise: "Function tools with reasoning_effort are not supported … use /v1/responses or set reasoning_effort to 'none'". Chat requests don't send it.
+
+Watch out: the shared `Json` does not encode default values, so the DTOs' `type` fields have **no default**. With `val type: String = "function"` the field would be left out and OpenAI would reject the request.
+
+### The agent loop
+
+`RunAgentUseCase` (domain, plain Kotlin) is the whole agent:
+
+```
+messages = [system prompt] + earlier questions and answers + the new question
+up to 5 times:
+    emit Thinking; ask the model with the tool definitions
+    failure          -> emit Failed(Provider(error)); stop
+    text, no tools   -> emit Answered(text); stop
+    5th request      -> stop without running the tools
+    for each tool call, in order:
+        emit ToolStarted; outcome = ToolRegistry.run(call); emit ToolFinished(step)
+        add a tool message with the result (or the error) to messages
+emit Failed(StepLimitReached(5))
+```
+
+- **The model decides which tool and arguments; the app decides whether to continue.** The limit of 5 model requests per question means a model that keeps calling tools cannot use up credit. The tools asked for on the 5th reply are not run, because their results could never be sent.
+- **A failing tool does not end the run.** `ToolRegistry.run` never throws (except for cancellation). It handles an unknown tool name, arguments that aren't a JSON object, a tool's own failure, or even a bug. Each becomes a `ToolOutcome.Failure`, and the model receives `{"error": "not_found", "message": "User 999 was not found."}` (or `unknown_tool`, `invalid_arguments`, `data_service_unavailable`), so it can explain the problem or try again.
+- **OpenAI failures do end the run.** They use the same `AiError` kinds, messages and Retry rules as Chat. The steps already run stay visible.
+- **The loop is a cold `Flow<AgentEvent>`.** The ViewModel draws each step as it happens, and **Clear** cancels the collector, which cancels the pending request or tool.
+- **Follow-up questions resend the earlier questions and final answers only.** Earlier tool messages are left out to save tokens; the answer already says what the tools found.
+
+### The tools
+
+| Tool | DummyJSON request | Result sent to the model |
+|------|-------------------|--------------------------|
+| `search_products(query)` | `GET https://dummyjson.com/products/search?q=<query>&limit=5&select=title,price,category,brand,rating,stock` | `{"total": N, "products": [...]}`, at most 5 products with id, title, price, category, brand, rating and stock. No matches: `{"total":0,"products":[]}` |
+| `get_user(id)` | `GET https://dummyjson.com/users/<id>?select=firstName,lastName,age,email,company` | id, first and last name, age, email, and `company.name` / `company.title` |
+
+- **Validation before any request.** `query` must be a non-blank string. `id` must be a JSON whole number of at least 1, so `"5"`, `5.5` and `0` are rejected.
+- **Failures.** DummyJSON 404 becomes `NOT_FOUND`. Any other HTTP status, a connection failure, a timeout or an unreadable body becomes `UNAVAILABLE`.
+- **No sensitive fields.** DummyJSON's sample users have passwords, SSNs, bank cards, IP addresses and tokens. The result classes model only the fields above, so those can't reach the model; `select` only makes the response smaller.
+- **Adding a tool** is one class in `data/tools` that implements `AgentTool`, plus one `@Binds @IntoSet` line in `ToolModule`. The loop, the request and the UI don't change.
+
+**DummyJSON client.** `createDummyJsonOkHttpClient` is the base client (same pool and timeouts) plus debug logging under the logcat tag `DummyJSON-HTTP`. It has **no** auth interceptor, so the OpenAI key is never sent to DummyJSON.
+
+### The screen
+
+Each question is followed by one **step card** per tool call, then the answer.
+
+- **Collapsed**, a card shows the tool name and a one-line summary ("Found 23 products, showing 5", "User Emma Miller").
+- **Tapping** it shows the arguments the model sent (pretty-printed) and, for a failed call, the error. Failed cards are red and marked "Failed".
+- **While a run is in progress,** a row shows "Thinking…" or "Running get_user…", and Send is disabled.
+- **Errors** use the same card and missing-key banner as Chat; both now live in `presentation/components`. The step limit has its own message.
+
 ## Tests
 
 | Test | What it covers |
 |------|----------------|
 | `core/config/AppConfigTest` | Key masking in `toString()`, missing/blank key, model, base URLs |
-| `presentation/navigation/PocketAgentNavigationTest` | The bottom-navigation behavior: order, start tab, switching, reselecting, Back, chat text and the stream toggle kept across tabs (launches the real `MainActivity` under Robolectric) |
+| `presentation/navigation/PocketAgentNavigationTest` | The bottom-navigation behavior: order, start tab, switching, reselecting, Back, chat text, the stream toggle and agent text kept across tabs (launches the real `MainActivity` under Robolectric) |
 | `presentation/navigation/TopLevelDestinationTest` | Tab labels and order |
 | `presentation/theme/PocketAgentThemeTest` | Light/dark fallback palette follows the system setting |
 | `presentation/components/PlaceholderContentTest` | Placeholder title, description and phase |
-| `presentation/PlaceholderViewModelsTest` | Initial state of the four placeholder ViewModels |
-| `core/network/NetworkFactoryTest` | Default timeouts, JSON ignores unknown keys and omits nulls |
+| `presentation/PlaceholderViewModelsTest` | Initial state of the three placeholder ViewModels |
+| `core/network/NetworkFactoryTest` | Default timeouts, streaming client, DummyJSON client without the auth interceptor, JSON ignores unknown keys and omits nulls |
 | `core/network/OpenAiAuthInterceptorTest` | `Authorization: Bearer` only on the OpenAI client (MockWebServer) |
 | `core/network/HttpLoggingTest` | Debug logging sees the request but never the key |
 | `data/remote/openai/OpenAiApiTest` | Request path, method and JSON body; success and error bodies parse (MockWebServer) |
@@ -274,6 +361,14 @@ An error **before** the first text (401, 429, 5xx, no network) shows the same er
 | `presentation/chat/ChatViewModelTest` | One-shot mode: send, retry without duplicates, Clear dropping a late reply, blank input, missing key (`MainDispatcherRule`) |
 | `presentation/chat/ChatViewModelStreamingTest` | Streaming mode: the reply grows in one item, Stop keeps text, Stop before text, interruption and Retry, length finish, Clear while streaming, toggle locked while waiting (fake flows + virtual time) |
 | `presentation/chat/ChatScreenTest` | Bubbles, auto-scroll, Thinking row, error card and Retry rules, missing-key banner, Send and Clear states; stream toggle, Stop button, reply marks (Robolectric) |
+| `data/remote/openai/ToolCallingDtoTest` | `tools` with `"type":"function"`, schema and `strict`; no tool fields in Chat requests; `tool` messages with `tool_call_id`; a two-call reply parses with `arguments` as text |
+| `data/repository/AIRepositoryImplToolsTest` | `completeWithTools`: text reply, two tool calls, the replayed tool-call and tool-result messages, a reply with nothing, 401 (MockWebServer) |
+| `data/remote/dummyjson/DummyJsonApiTest` | Paths and `q` / `limit` / `select` parameters, no `Authorization` header, recorded responses parse (MockWebServer) |
+| `data/tools/DummyJsonToolsTest` | Both tools: definitions, results and summaries, empty search, invalid arguments with no request, sensitive fields left out, 404, 500, dropped connection (MockWebServer) |
+| `domain/agent/ToolRegistryTest` | Sorted definitions, unknown tool, invalid JSON arguments, tool failures and exceptions, cancellation rethrown |
+| `domain/usecase/RunAgentUseCaseTest` | The loop: answer, one, several and chained calls, the 5-request limit, tool errors sent to the model, provider failure, invalid history |
+| `presentation/agent/AgentViewModelTest` | Send, live progress and steps, follow-up history without tool messages, failures, Retry rules, step limit, Clear during a run (fake flows + virtual time) |
+| `presentation/agent/AgentScreenTest` | Empty hint, turns with step cards, expanding a card, failed cards, progress row, error cards, missing-key banner, callbacks (Robolectric) |
 | `konsist/ArchitectureRulesTest` | Layer boundaries (see above) |
 
 ```sh

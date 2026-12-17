@@ -6,6 +6,9 @@ import okhttp3.logging.HttpLoggingInterceptor
 /** Logcat tag for OpenAI HTTP traffic: filter logcat with `tag:OpenAI-HTTP` to watch it. */
 const val OPENAI_HTTP_LOG_TAG = "OpenAI-HTTP"
 
+/** Logcat tag for the agent tools' DummyJSON traffic (Phase 4). */
+const val DUMMY_JSON_HTTP_LOG_TAG = "DummyJSON-HTTP"
+
 /**
  * HTTP logging for learning (design D5): Level.BODY shows the real request and response JSON.
  *

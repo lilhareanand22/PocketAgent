@@ -1,4 +1,4 @@
-package com.example.pocketagent.presentation.chat
+package com.example.pocketagent.presentation.components
 
 import androidx.annotation.StringRes
 import com.example.pocketagent.R

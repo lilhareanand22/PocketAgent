@@ -2,6 +2,7 @@ package com.example.pocketagent.core.network
 
 import com.example.pocketagent.BuildConfig
 import com.example.pocketagent.core.config.AppConfig
+import com.example.pocketagent.data.remote.dummyjson.DummyJsonApi
 import com.example.pocketagent.data.remote.openai.OpenAiApi
 import com.example.pocketagent.domain.logging.AppLogger
 import dagger.Module
@@ -18,12 +19,17 @@ import javax.inject.Qualifier
 import javax.inject.Singleton
 
 /**
- * Marks the OpenAI-specific OkHttpClient and Retrofit. Hilt needs a qualifier because there
- * will be more than one OkHttpClient: the base one now, and DummyJSON's from Phase 4.
+ * Marks the OpenAI-specific OkHttpClient and Retrofit. Hilt needs a qualifier because there is
+ * more than one OkHttpClient: the base one, OpenAI's and DummyJSON's.
  */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class OpenAi
+
+/** Marks the DummyJSON client and Retrofit used by the agent's tools (Phase 4). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class DummyJson
 
 /** Marks the OpenAI client used for streamed (server-sent events) replies. */
 @Qualifier
@@ -89,4 +95,32 @@ object NetworkModule {
     fun provideOpenAiEventSourceFactory(
         @OpenAiStreaming client: OkHttpClient,
     ): EventSource.Factory = EventSources.createFactory(client)
+
+    @Provides
+    @Singleton
+    @DummyJson
+    fun provideDummyJsonOkHttpClient(
+        baseClient: OkHttpClient,
+        appLogger: AppLogger,
+    ): OkHttpClient =
+        createDummyJsonOkHttpClient(
+            baseClient = baseClient,
+            loggingInterceptor =
+                if (BuildConfig.DEBUG) createHttpLoggingInterceptor(appLogger, DUMMY_JSON_HTTP_LOG_TAG) else null,
+        )
+
+    @Provides
+    @Singleton
+    @DummyJson
+    fun provideDummyJsonRetrofit(
+        @DummyJson client: OkHttpClient,
+        json: Json,
+        appConfig: AppConfig,
+    ): Retrofit = createRetrofit(appConfig.dummyJsonBaseUrl, client, json)
+
+    @Provides
+    @Singleton
+    fun provideDummyJsonApi(
+        @DummyJson retrofit: Retrofit,
+    ): DummyJsonApi = retrofit.create()
 }

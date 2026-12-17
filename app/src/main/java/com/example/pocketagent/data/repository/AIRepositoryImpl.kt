@@ -9,7 +9,9 @@ import com.example.pocketagent.data.remote.openai.OpenAiApi
 import com.example.pocketagent.data.remote.openai.OpenAiErrorMapper
 import com.example.pocketagent.data.remote.openai.OpenAiStreamingClient
 import com.example.pocketagent.data.remote.openai.StreamOptionsDto
+import com.example.pocketagent.data.remote.openai.ToolDto
 import com.example.pocketagent.data.remote.openai.UsageDto
+import com.example.pocketagent.domain.model.AgentMessage
 import com.example.pocketagent.domain.model.AiError
 import com.example.pocketagent.domain.model.AiResult
 import com.example.pocketagent.domain.model.ChatMessage
@@ -17,6 +19,7 @@ import com.example.pocketagent.domain.model.ChatRole
 import com.example.pocketagent.domain.model.ChatStreamEvent
 import com.example.pocketagent.domain.model.FinishReason
 import com.example.pocketagent.domain.model.TokenUsage
+import com.example.pocketagent.domain.model.ToolDefinition
 import com.example.pocketagent.domain.repository.AIRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -54,7 +57,7 @@ class AIRepositoryImpl
             if (!appConfig.hasOpenAiApiKey) return AiResult.Failure(AiError.MissingApiKey)
 
             return try {
-                api.createChatCompletion(request(messages)).toResult()
+                api.createChatCompletion(request(messages.map { it.toDto() })).toResult()
             } catch (e: CancellationException) {
                 // The caller's coroutine was cancelled (for example by Clear): let it stop.
                 throw e
@@ -75,7 +78,7 @@ class AIRepositoryImpl
 
             return flow {
                 val progress = StreamProgress()
-                streamingClient.stream(request(messages, stream = true)).collect { chunk ->
+                streamingClient.stream(request(messages.map { it.toDto() }, stream = true)).collect { chunk ->
                     progress.read(chunk)?.let { emit(ChatStreamEvent.TextDelta(it)) }
                 }
                 emit(progress.endEvent())
@@ -86,16 +89,43 @@ class AIRepositoryImpl
             }
         }
 
+        /**
+         * One agent round (Phase 4, design D3): the conversation so far plus the tool definitions.
+         * The reply is either an answer or a request to run tools; the agent loop decides what next.
+         *
+         * Catches every exception on purpose, as complete() does: each failure becomes a typed AiError.
+         */
+        @Suppress("TooGenericExceptionCaught")
+        override suspend fun completeWithTools(
+            messages: List<AgentMessage>,
+            tools: List<ToolDefinition>,
+        ): AiResult<AgentMessage.Assistant> {
+            if (!appConfig.hasOpenAiApiKey) return AiResult.Failure(AiError.MissingApiKey)
+
+            return try {
+                val request =
+                    request(messages.map { it.toDto() }, tools = tools.map { it.toDto() })
+                        .copy(reasoningEffort = TOOL_REASONING_EFFORT)
+                api.createChatCompletion(request).toAgentResult()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AiResult.Failure(errorMapper.map(e))
+            }
+        }
+
         private fun request(
-            messages: List<ChatMessage>,
+            messages: List<MessageDto>,
             stream: Boolean = false,
+            tools: List<ToolDto>? = null,
         ): ChatCompletionRequest =
             ChatCompletionRequest(
                 model = appConfig.openAiModel,
-                messages = messages.map { it.toDto() },
+                messages = messages,
                 maxCompletionTokens = MAX_COMPLETION_TOKENS,
                 stream = if (stream) true else null,
                 streamOptions = if (stream) StreamOptionsDto(includeUsage = true) else null,
+                tools = tools,
             )
 
         /** The text of `choices[0]` as the assistant's reply, or [AiError.InvalidResponse] if there is none. */
@@ -111,15 +141,6 @@ class AIRepositoryImpl
                 AiResult.Success(ChatMessage(role = ChatRole.ASSISTANT, content = text))
             }
         }
-
-        private fun ChatMessage.toDto(): MessageDto = MessageDto(role = role.wireName(), content = content)
-
-        private fun ChatRole.wireName(): String =
-            when (this) {
-                ChatRole.SYSTEM -> "system"
-                ChatRole.USER -> "user"
-                ChatRole.ASSISTANT -> "assistant"
-            }
 
         /** What one stream has delivered so far: whether any text came, the finish reason, usage. */
         private class StreamProgress {
@@ -155,7 +176,22 @@ class AIRepositoryImpl
              * well as the visible answer, so it is set well above a typical chat answer.
              */
             const val MAX_COMPLETION_TOKENS = 4096
+
+            /**
+             * Sent with tool requests only. The API answers 400 ("Function tools with
+             * reasoning_effort are not supported ... set reasoning_effort to 'none'") otherwise.
+             */
+            const val TOOL_REASONING_EFFORT = "none"
         }
+    }
+
+private fun ChatMessage.toDto(): MessageDto = MessageDto(role = role.wireName(), content = content)
+
+private fun ChatRole.wireName(): String =
+    when (this) {
+        ChatRole.SYSTEM -> "system"
+        ChatRole.USER -> "user"
+        ChatRole.ASSISTANT -> "assistant"
     }
 
 private fun String?.toFinishReason(): FinishReason =

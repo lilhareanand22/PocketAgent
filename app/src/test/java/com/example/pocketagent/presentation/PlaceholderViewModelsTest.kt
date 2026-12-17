@@ -1,7 +1,6 @@
 package com.example.pocketagent.presentation
 
 import com.example.pocketagent.R
-import com.example.pocketagent.presentation.agent.AgentViewModel
 import com.example.pocketagent.presentation.evaluation.EvaluationViewModel
 import com.example.pocketagent.presentation.guardrails.GuardrailsViewModel
 import com.example.pocketagent.presentation.structuredoutput.StructuredOutputViewModel
@@ -9,20 +8,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Initial state of the four placeholder ViewModels (Chat has its own ChatViewModelTest since
- * Phase 2). Plain JVM tests: the ViewModels have no dependencies yet and read their state
+ * Initial state of the three placeholder ViewModels (Chat and Agent have their own ViewModel
+ * tests since Phases 2 and 4). Plain JVM tests: the ViewModels have no dependencies yet and read their state
  * straight from `uiState.value`.
  */
 class PlaceholderViewModelsTest {
-    @Test
-    fun `agent starts with its title and phase 4`() {
-        val state = AgentViewModel().uiState.value
-
-        assertEquals(R.string.agent_title, state.titleRes)
-        assertEquals(R.string.agent_description, state.descriptionRes)
-        assertEquals(4, state.phase)
-    }
-
     @Test
     fun `structured output starts with its title and phase 5`() {
         val state = StructuredOutputViewModel().uiState.value
