@@ -76,7 +76,7 @@
 
 ## 6. Documentation and verification
 
-- [ ] 6.1 Add a README "Structured Output" section and update the tests table. The section covers:
+- [x] 6.1 Add a README "Structured Output" section and update the tests table. The section covers:
   - the three modes and the `response_format` each sends;
   - strict mode's schema rules (all required, `["string","null"]`, `additionalProperties: false`);
   - why the app decodes with its own strict `Json` and not the shared one;
@@ -84,8 +84,8 @@
   - refusals and `finish_reason: "length"`.
 
   Update `docs/roadmap.md` (Phase 5 in progress). Verify that each statement matches the code.
-- [ ] 6.2 Write `docs/phase-5-structured-output.md`: an implementation walkthrough plus 10 interview questions with answers. Verify that every file and class it names exists.
-- [ ] 6.3 Run `./gradlew verifyAll`. Verify that it ends with "verifyAll: all verification checks passed."
+- [x] 6.2 Write `docs/phase-5-structured-output.md`: an implementation walkthrough plus 10 interview questions with answers. Verify that every file and class it names exists.
+- [x] 6.3 Run `./gradlew verifyAll`. Verify that it ends with "verifyAll: all verification checks passed."
 
 ## 7. Manual check (needs the user's OK: uses real API credit)
 

@@ -8,11 +8,11 @@ It talks to the **OpenAI API** directly from the device (no custom backend) and 
 |-----|------|-------|
 | Chat | Basic LLM chat, then streaming replies (server-sent events + Flow) | 2-3 |
 | Agent | Function / tool calling against DummyJSON products and users | 4 |
-| Structured | JSON-schema structured output parsed with kotlinx-serialization | 5 |
+| Structured | Support-ticket triage: JSON from three output modes (prompt only, JSON mode, strict schema), decoded into a Kotlin data class with kotlinx-serialization | 5 |
 | Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions | 6 |
 | Eval Lab | Predefined evaluation cases with PASS / FAIL results | 7 |
 
-The app is built one phase at a time (full plan: **[docs/roadmap.md](docs/roadmap.md)**). **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)), and **Phase 3** streams its replies. **Phase 4 (current)** makes the Agent tab an agent that calls Kotlin tools (see [AI Agent](#ai-agent-phase-4)).
+The app is built one phase at a time (full plan: **[docs/roadmap.md](docs/roadmap.md)**). **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)), and **Phase 3** streams its replies. **Phase 4** makes the Agent tab an agent that calls Kotlin tools (see [AI Agent](#ai-agent-phase-4)). **Phase 5 (current)** makes the Structured tab a support-ticket triage that decodes the model's JSON into a Kotlin data class (see [Structured Output](#structured-output-phase-5)).
 
 ## Setup
 
@@ -336,16 +336,84 @@ Each question is followed by one **step card** per tool call, then the answer.
 - **While a run is in progress,** a row shows "Thinking…" or "Running get_user…", and Send is disabled.
 - **Errors** use the same card and missing-key banner as Chat; both now live in `presentation/components`. The step limit has its own message.
 
+## Structured Output (Phase 5)
+
+The Structured tab triages a customer support ticket. The model replies with JSON, and the app decodes it into the `TicketTriage` data class with kotlinx-serialization. A toggle compares three ways of asking for JSON, and every reply is checked on the device. For a walkthrough and 10 interview questions, see **[docs/phase-5-structured-output.md](docs/phase-5-structured-output.md)**.
+
+### The result
+
+| Field | Kotlin type | Allowed values |
+|-------|-------------|----------------|
+| `category` | `TicketCategory` | `billing`, `shipping`, `product_defect`, `account`, `other` |
+| `priority` | `TicketPriority` | `low`, `medium`, `high`, `urgent` |
+| `sentiment` | `TicketSentiment` | `positive`, `neutral`, `negative` |
+| `summary` | `String` | one sentence |
+| `customerName`, `orderId` | `String?` | text, or `null` when the ticket does not say |
+| `actionItems` | `List<String>` | may be empty |
+
+### The three modes on the wire
+
+| Mode | `response_format` | What it guarantees |
+|------|-------------------|--------------------|
+| Prompt only | none; the system prompt describes the fields | nothing |
+| JSON mode | `{"type": "json_object"}` | valid JSON, of any shape. The messages must contain the word "JSON", or the API answers 400 |
+| Strict schema (default) | `{"type": "json_schema", "json_schema": {"name": "ticket_triage", "strict": true, "schema": {...}}}` | JSON that follows the schema |
+
+Structured requests do not send `reasoning_effort`, so the model's default applies.
+
+### Strict mode's schema rules
+
+The schema (`TicketTriageSchema.kt`) is written by hand with `buildJsonObject`. Strict mode requires three things:
+
+- **Every property is required.** So `TicketTriage` has **no default values**: to kotlinx-serialization a default makes a field optional.
+- **A field that may be empty is a type union with null:** `{"type": ["string", "null"]}`. In Kotlin that is `String?` *without* a default, meaning "present, may be null".
+- **Every object has `"additionalProperties": false`.**
+
+`TicketTriageSchemaTest` compares the schema with `TicketTriage.serializer().descriptor`. It fails if the two sides disagree on:
+
+- field names;
+- required fields;
+- optional elements;
+- nullability;
+- enum values;
+- types.
+
+So the schema and the data class cannot drift apart unnoticed.
+
+### Decoding on the device
+
+`TriageDecoder` checks every reply, whatever the mode, in three steps:
+
+1. **Is it a JSON object?** If not, the outcome is `NotJson`. A reply wrapped in a ```` ```json ```` code fence fails here; nothing is cleaned up.
+2. **Are exactly the schema's fields present?** If not, the outcome is `MissingFields` or `UnknownFields`, with the names.
+3. **Do the values decode?** If not, the outcome is `InvalidValue`, naming the field from the library's `at path: $.priority` message. An example is `"High"` instead of `"high"`.
+
+It uses the library default `Json`, **not** the app's shared one. The shared `Json` has `ignoreUnknownKeys = true` and `explicitNulls = false`, which suit wire DTOs but would hide an extra field and turn a missing nullable field into `null`.
+
+A reply that does not fit is shown as a **schema mismatch** with the reason and the raw reply. That is a normal outcome, not an error: seeing it is the point of the demo.
+
+### Refusals and cut-off replies
+
+- **Refusal.** When the model declines, the reply has `message.refusal` and no content. The screen shows the refusal message.
+- **Cut-off reply.** `finish_reason: "length"` means the reply hit the token limit (4096, counting hidden reasoning tokens), so the JSON is incomplete. It is shown as cut off, is not decoded, and offers Retry.
+- **OpenAI failures.** These use the same `AiError` kinds, messages and Retry rules as Chat. Retry resends the ticket in the mode that failed.
+
+### The screen
+
+- **Controls:** the mode buttons, four sample-ticket chips and the ticket field.
+- **After Triage:** the ticket stays in the input, so the same ticket can be compared across modes.
+- **The result card** shows category, priority and sentiment chips, the summary, the name and order ("Not given" for `null`) and the action items. It says which mode produced it, and has a **Raw JSON** section that is collapsed by default.
+
 ## Tests
 
 | Test | What it covers |
 |------|----------------|
 | `core/config/AppConfigTest` | Key masking in `toString()`, missing/blank key, model, base URLs |
-| `presentation/navigation/PocketAgentNavigationTest` | The bottom-navigation behavior: order, start tab, switching, reselecting, Back, chat text, the stream toggle and agent text kept across tabs (launches the real `MainActivity` under Robolectric) |
+| `presentation/navigation/PocketAgentNavigationTest` | The bottom-navigation behavior: order, start tab, switching, reselecting, Back, chat text, the stream toggle, agent text and the structured ticket and mode kept across tabs (launches the real `MainActivity` under Robolectric) |
 | `presentation/navigation/TopLevelDestinationTest` | Tab labels and order |
 | `presentation/theme/PocketAgentThemeTest` | Light/dark fallback palette follows the system setting |
 | `presentation/components/PlaceholderContentTest` | Placeholder title, description and phase |
-| `presentation/PlaceholderViewModelsTest` | Initial state of the three placeholder ViewModels |
+| `presentation/PlaceholderViewModelsTest` | Initial state of the two placeholder ViewModels (Guardrails, Eval Lab) |
 | `core/network/NetworkFactoryTest` | Default timeouts, streaming client, DummyJSON client without the auth interceptor, JSON ignores unknown keys and omits nulls |
 | `core/network/OpenAiAuthInterceptorTest` | `Authorization: Bearer` only on the OpenAI client (MockWebServer) |
 | `core/network/HttpLoggingTest` | Debug logging sees the request but never the key |
@@ -369,6 +437,14 @@ Each question is followed by one **step card** per tool call, then the answer.
 | `domain/usecase/RunAgentUseCaseTest` | The loop: answer, one, several and chained calls, the 5-request limit, tool errors sent to the model, provider failure, invalid history |
 | `presentation/agent/AgentViewModelTest` | Send, live progress and steps, follow-up history without tool messages, failures, Retry rules, step limit, Clear during a run (fake flows + virtual time) |
 | `presentation/agent/AgentScreenTest` | Empty hint, turns with step cards, expanding a card, failed cards, progress row, error cards, missing-key banner, callbacks (Robolectric) |
+| `domain/model/TicketTriageSchemaTest` | The hand-written schema matches `TicketTriage`'s descriptor: fields, required, no optional elements, nullability, enum values, types, `additionalProperties: false` |
+| `domain/model/StructuredPromptsTest` | JSON-mode prompt contains "JSON"; Prompt only and JSON mode name every field and value; Strict does not repeat the field guide |
+| `data/remote/openai/StructuredOutputDtoTest` | `json_object` and strict `json_schema` bodies, no `response_format` when unset, a refusal reply parses |
+| `data/repository/AIRepositoryImplStructuredTest` | `completeStructured`: each mode's body, content, refusal, `length`, empty replies, 401, no request without a key (MockWebServer) |
+| `domain/usecase/TriageDecoderTest` | Parsed with nulls and pretty JSON; plain text, code fence and array as not JSON; missing and extra fields named; `"High"` names `priority`; wrong type |
+| `domain/usecase/TriageTicketUseCaseTest` | Prompt and format per mode, trimmed ticket, refusal, cut-off not decoded, mismatch, provider failure, blank ticket |
+| `presentation/structuredoutput/StructuredOutputViewModelTest` | Default mode, samples, running state, outcome replaced, mode label kept, Retry rules (resends the failed mode, after cut-off, not for a mismatch or bad key), dismiss, missing key (virtual time) |
+| `presentation/structuredoutput/StructuredOutputScreenTest` | Modes, sample chips, Triage enabled states, result card, Raw JSON expand and collapse, every mismatch reason, cut-off, refusal, error Retry rules, banner (Robolectric) |
 | `konsist/ArchitectureRulesTest` | Layer boundaries (see above) |
 
 ```sh
