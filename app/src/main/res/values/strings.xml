@@ -50,7 +50,60 @@
     <string name="agent_step_limit">The agent stopped after %1$d steps without an answer. Try a more specific question.</string>
 
     <string name="structured_title">Structured Output</string>
-    <string name="structured_description">Ask for JSON that matches a schema and parse it into Kotlin data classes.</string>
+    <string name="structured_description">Triage a support ticket: the model replies with JSON, and the app decodes it into a Kotlin data class.</string>
+    <string name="structured_mode_prompt_only">Prompt</string>
+    <string name="structured_mode_json">JSON</string>
+    <string name="structured_mode_strict">Strict</string>
+    <string name="structured_mode_label_prompt_only">Prompt only</string>
+    <string name="structured_mode_label_json">JSON mode</string>
+    <string name="structured_mode_label_strict">Strict schema</string>
+    <string name="structured_samples">Samples</string>
+    <string name="structured_ticket_label">Customer ticket</string>
+    <string name="structured_triage">Triage</string>
+    <string name="structured_from_mode">From %1$s</string>
+    <string name="structured_customer">Customer</string>
+    <string name="structured_order">Order</string>
+    <string name="structured_not_given">Not given</string>
+    <string name="structured_action_items">Action items</string>
+    <string name="structured_no_action_items">None</string>
+    <string name="structured_raw_json">Raw JSON</string>
+    <string name="structured_raw_reply">Raw reply</string>
+    <string name="structured_show_raw">Show</string>
+    <string name="structured_hide_raw">Hide</string>
+    <string name="structured_mismatch_title">The reply did not match the schema</string>
+    <string name="structured_mismatch_not_json">It is not valid JSON, for example JSON wrapped in a ```json code fence.</string>
+    <string name="structured_mismatch_missing">Missing fields: %1$s</string>
+    <string name="structured_mismatch_unknown">Fields the schema does not have: %1$s</string>
+    <string name="structured_mismatch_invalid_field">Invalid value for %1$s</string>
+    <string name="structured_mismatch_invalid">A value has the wrong type or is not allowed</string>
+    <string name="structured_cut_off_title">The reply was cut off</string>
+    <string name="structured_cut_off_body">It reached the token limit before the JSON was complete, so it was not decoded.</string>
+    <string name="structured_refused_title">The model refused</string>
+    <string name="structured_category_billing">Billing</string>
+    <string name="structured_category_shipping">Shipping</string>
+    <string name="structured_category_product_defect">Product defect</string>
+    <string name="structured_category_account">Account</string>
+    <string name="structured_category_other">Other</string>
+    <string name="structured_priority_low">Low</string>
+    <string name="structured_priority_medium">Medium</string>
+    <string name="structured_priority_high">High</string>
+    <string name="structured_priority_urgent">Urgent</string>
+    <string name="structured_sentiment_positive">Positive</string>
+    <string name="structured_sentiment_neutral">Neutral</string>
+    <string name="structured_sentiment_negative">Negative</string>
+    <!-- Sample tickets (spec "Sample tickets"): 1 has a name and order, 3 has neither, 4 mixes topics. -->
+    <string-array name="structured_sample_tickets">
+        <item>Hi, this is Priya Sharma. Order #4512 arrived with a cracked screen. I would like a refund to my card, please.</item>
+        <item>My package for order 88213 was due last Monday and the tracking has not moved in a week. Where is it?</item>
+        <item>THIS IS THE THIRD TIME THE BLENDER STOPPED WORKING AFTER TWO DAYS. TOTALLY UNACCEPTABLE!!!</item>
+        <item>Hello! Loving the app so far. Quick one: I changed my email last week and now I get two invoices each month. Could you merge my accounts? Not urgent-ish, but kind of important. Thanks a ton :)</item>
+    </string-array>
+    <string-array name="structured_sample_labels">
+        <item>Refund</item>
+        <item>Late delivery</item>
+        <item>Angry defect</item>
+        <item>Mixed topics</item>
+    </string-array>
 
     <string name="guardrails_title">AI Guardrails</string>
     <string name="guardrails_description">Validate prompts and tool calls, block prompt injection, and confirm sensitive actions.</string>
