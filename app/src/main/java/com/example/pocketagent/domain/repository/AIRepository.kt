@@ -4,6 +4,8 @@ import com.example.pocketagent.domain.model.AgentMessage
 import com.example.pocketagent.domain.model.AiResult
 import com.example.pocketagent.domain.model.ChatMessage
 import com.example.pocketagent.domain.model.ChatStreamEvent
+import com.example.pocketagent.domain.model.ResponseFormat
+import com.example.pocketagent.domain.model.StructuredReply
 import com.example.pocketagent.domain.model.ToolDefinition
 import kotlinx.coroutines.flow.Flow
 
@@ -39,6 +41,17 @@ interface AIRepository {
         messages: List<AgentMessage>,
         tools: List<ToolDefinition>,
     ): AiResult<AgentMessage.Assistant>
+
+    /**
+     * One structured request (Phase 5): sends [messages] (system message first) asking for
+     * [format], or for no particular format when it is null, and returns the reply's text, refusal
+     * and finish reason without judging them; decoding is the caller's job.
+     * Never throws, except `CancellationException`.
+     */
+    suspend fun completeStructured(
+        messages: List<ChatMessage>,
+        format: ResponseFormat?,
+    ): AiResult<StructuredReply>
 
     /** True when an API key is configured, so a request can be made at all. */
     fun isConfigured(): Boolean

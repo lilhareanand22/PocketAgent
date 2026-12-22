@@ -43,6 +43,33 @@ data class ChatCompletionRequest(
      */
     @SerialName("reasoning_effort")
     val reasoningEffort: String? = null,
+    /**
+     * The shape the reply must have (Phase 5): `json_object` or a strict `json_schema`. Left out
+     * (null) by Chat, Agent and Prompt-only triage, so their request bodies are unchanged.
+     */
+    @SerialName("response_format")
+    val responseFormat: ResponseFormatDto? = null,
+)
+
+/*
+ * Structured output, Phase 5 design D1. As with ToolDto, `type` has no default value: the shared
+ * Json does not set encodeDefaults, so a default "json_object" would be left out of the body.
+ */
+
+/** `response_format`: [type] is `json_object` or `json_schema`; [jsonSchema] only for the latter. */
+@Serializable
+data class ResponseFormatDto(
+    val type: String,
+    @SerialName("json_schema")
+    val jsonSchema: JsonSchemaFormatDto? = null,
+)
+
+/** The schema the reply must follow. With [strict] true the API guarantees it does. */
+@Serializable
+data class JsonSchemaFormatDto(
+    val name: String,
+    val strict: Boolean,
+    val schema: JsonObject,
 )
 
 /** `include_usage = true` adds a last chunk with token usage and no choices. */
@@ -64,6 +91,11 @@ data class MessageDto(
     /** On a `tool` message: the id of the call this message answers. */
     @SerialName("tool_call_id")
     val toolCallId: String? = null,
+    /**
+     * Set instead of [content] when the model declines a structured request (Phase 5). Only
+     * replies carry it; requests leave it out.
+     */
+    val refusal: String? = null,
 )
 
 /*

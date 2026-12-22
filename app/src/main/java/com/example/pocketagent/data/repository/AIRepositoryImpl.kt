@@ -4,10 +4,12 @@ import com.example.pocketagent.core.config.AppConfig
 import com.example.pocketagent.data.remote.openai.ChatCompletionChunk
 import com.example.pocketagent.data.remote.openai.ChatCompletionRequest
 import com.example.pocketagent.data.remote.openai.ChatCompletionResponse
+import com.example.pocketagent.data.remote.openai.JsonSchemaFormatDto
 import com.example.pocketagent.data.remote.openai.MessageDto
 import com.example.pocketagent.data.remote.openai.OpenAiApi
 import com.example.pocketagent.data.remote.openai.OpenAiErrorMapper
 import com.example.pocketagent.data.remote.openai.OpenAiStreamingClient
+import com.example.pocketagent.data.remote.openai.ResponseFormatDto
 import com.example.pocketagent.data.remote.openai.StreamOptionsDto
 import com.example.pocketagent.data.remote.openai.ToolDto
 import com.example.pocketagent.data.remote.openai.UsageDto
@@ -18,6 +20,8 @@ import com.example.pocketagent.domain.model.ChatMessage
 import com.example.pocketagent.domain.model.ChatRole
 import com.example.pocketagent.domain.model.ChatStreamEvent
 import com.example.pocketagent.domain.model.FinishReason
+import com.example.pocketagent.domain.model.ResponseFormat
+import com.example.pocketagent.domain.model.StructuredReply
 import com.example.pocketagent.domain.model.TokenUsage
 import com.example.pocketagent.domain.model.ToolDefinition
 import com.example.pocketagent.domain.repository.AIRepository
@@ -114,6 +118,29 @@ class AIRepositoryImpl
             }
         }
 
+        /**
+         * One structured request (Phase 5, design D5). The reply is returned as it came; what it
+         * means (decoded, mismatch, refusal, cut off) is decided by the triage use case.
+         *
+         * Catches every exception on purpose, as complete() does: each failure becomes a typed AiError.
+         */
+        @Suppress("TooGenericExceptionCaught")
+        override suspend fun completeStructured(
+            messages: List<ChatMessage>,
+            format: ResponseFormat?,
+        ): AiResult<StructuredReply> {
+            if (!appConfig.hasOpenAiApiKey) return AiResult.Failure(AiError.MissingApiKey)
+
+            return try {
+                val request = request(messages.map { it.toDto() }).copy(responseFormat = format?.toDto())
+                api.createChatCompletion(request).toStructuredResult()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AiResult.Failure(errorMapper.map(e))
+            }
+        }
+
         private fun request(
             messages: List<MessageDto>,
             stream: Boolean = false,
@@ -141,6 +168,24 @@ class AIRepositoryImpl
                 AiResult.Success(ChatMessage(role = ChatRole.ASSISTANT, content = text))
             }
         }
+
+        /**
+         * `choices[0]` as a [StructuredReply]. Only a reply with nothing in it is rejected: no
+         * choices, or neither text nor refusal unless the token limit explains the empty text.
+         */
+        private fun ChatCompletionResponse.toStructuredResult(): AiResult<StructuredReply> {
+            val choice = choices.firstOrNull() ?: return AiResult.Failure(noText("no choices"))
+            val reason = choice.finishReason.toFinishReason()
+            val content = choice.message.content
+            val refusal = choice.message.refusal
+            return if (content.isNullOrBlank() && refusal.isNullOrBlank() && reason != FinishReason.LENGTH) {
+                AiResult.Failure(noText(choice.finishReason ?: "no finish reason"))
+            } else {
+                AiResult.Success(StructuredReply(content = content, refusal = refusal, finishReason = reason))
+            }
+        }
+
+        private fun noText(reason: String) = AiError.InvalidResponse(detail = "The reply had no text ($reason).")
 
         /** What one stream has delivered so far: whether any text came, the finish reason, usage. */
         private class StreamProgress {
@@ -186,6 +231,18 @@ class AIRepositoryImpl
     }
 
 private fun ChatMessage.toDto(): MessageDto = MessageDto(role = role.wireName(), content = content)
+
+/** The wire `response_format`; `type` is always written (it has no default, design D1). */
+private fun ResponseFormat.toDto(): ResponseFormatDto =
+    when (this) {
+        ResponseFormat.JsonObject -> {
+            ResponseFormatDto(type = "json_object")
+        }
+
+        is ResponseFormat.JsonSchema -> {
+            ResponseFormatDto(type = "json_schema", jsonSchema = JsonSchemaFormatDto(name, strict, schema))
+        }
+    }
 
 private fun ChatRole.wireName(): String =
     when (this) {

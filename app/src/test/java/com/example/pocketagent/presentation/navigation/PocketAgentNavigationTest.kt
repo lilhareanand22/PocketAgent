@@ -19,9 +19,12 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.pocketagent.MainActivity
+import com.example.pocketagent.domain.model.OutputMode
 import com.example.pocketagent.presentation.agent.AGENT_INPUT_TAG
 import com.example.pocketagent.presentation.chat.CHAT_INPUT_TAG
 import com.example.pocketagent.presentation.chat.CHAT_STREAM_TOGGLE_TAG
+import com.example.pocketagent.presentation.structuredoutput.STRUCTURED_TICKET_TAG
+import com.example.pocketagent.presentation.structuredoutput.structuredModeTag
 import com.example.pocketagent.presentation.theme.PocketAgentTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -153,6 +156,26 @@ class PocketAgentNavigationTest {
         tab("Agent").performClick()
 
         composeRule.onNodeWithTag(AGENT_INPUT_TAG).assertTextContains("Who is user 5?")
+    }
+
+    /**
+     * The ticket and mode live in StructuredOutputViewModel, which is kept while the tab is switched
+     * away (spec structured-output, "Session-only state"). A real outcome needs the network, so that
+     * part is checked on the emulator (task 7.1) instead.
+     */
+    @Test
+    fun `structured ticket and mode survive switching tabs`() {
+        tab("Structured").performClick()
+        composeRule.onNodeWithTag(STRUCTURED_TICKET_TAG).performTextInput("Where is order 88213?")
+        composeRule.onNodeWithTag(structuredModeTag(OutputMode.JSON_MODE)).performClick()
+
+        tab("Chat").performClick()
+        composeRule.onNodeWithText("AI Chat").assertIsDisplayed()
+        tab("Structured").performClick()
+
+        composeRule.onNodeWithTag(STRUCTURED_TICKET_TAG).assertTextContains("Where is order 88213?")
+        composeRule.onNodeWithTag(structuredModeTag(OutputMode.JSON_MODE)).assertIsSelected()
+        composeRule.onNodeWithTag(structuredModeTag(OutputMode.STRICT_SCHEMA)).assertIsNotSelected()
     }
 
     /**
