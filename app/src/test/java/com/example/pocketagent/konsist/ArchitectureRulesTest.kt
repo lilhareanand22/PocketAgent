@@ -20,6 +20,8 @@ private const val API_KEY_MESSAGE = "Read the key through AppConfig, which never
 private const val NETWORKING_MESSAGE =
     "HTTP details stay in data and core.network; other layers see only domain types and AiResult"
 private const val VIEW_MODEL_NETWORK_MESSAGE = "ViewModels call use cases, never the network stack"
+private const val GUARDRAILS_MESSAGE =
+    "Guardrails are domain rules shared by the Agent and Guardrails tabs, so they depend on no UI or data code"
 private const val TOOL_MESSAGE =
     "Agent tools live in data.tools and end in 'Tool', so every tool the model can run is in one place"
 
@@ -63,6 +65,17 @@ class ArchitectureRulesTest {
             .requireNotEmpty("domain imports")
             .flatMap { it.imports }
             .assertFalse(additionalMessage = DOMAIN_MESSAGE) { import ->
+                forbidden.any { import.name.startsWith(it) }
+            }
+    }
+
+    @Test
+    fun `guardrails depend on no data or presentation code`() {
+        val forbidden = listOf("$ROOT_PACKAGE.data.", "$ROOT_PACKAGE.presentation.")
+        filesIn("domain.guardrails")
+            .requireNotEmpty("guardrails files")
+            .flatMap { it.imports }
+            .assertFalse(additionalMessage = GUARDRAILS_MESSAGE) { import ->
                 forbidden.any { import.name.startsWith(it) }
             }
     }

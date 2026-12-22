@@ -1,6 +1,8 @@
 package com.example.pocketagent.presentation.components
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import com.example.pocketagent.R
 import com.example.pocketagent.domain.model.AiError
 
@@ -25,3 +27,12 @@ fun AiError.messageRes(): Int =
 /** Retrying cannot fix a missing or rejected key, so those errors offer no Retry. */
 val AiError.canRetry: Boolean
     get() = this !is AiError.MissingApiKey && this !is AiError.InvalidApiKey
+
+/** The plain-language message for [error], with the HTTP status filled in for a server error. */
+@Composable
+fun aiErrorMessage(error: AiError): String =
+    if (error is AiError.Server) {
+        stringResource(error.messageRes(), error.code)
+    } else {
+        stringResource(error.messageRes())
+    }

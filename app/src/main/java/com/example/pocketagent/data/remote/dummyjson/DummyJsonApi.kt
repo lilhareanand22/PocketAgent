@@ -1,6 +1,8 @@
 package com.example.pocketagent.data.remote.dummyjson
 
+import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -26,4 +28,14 @@ interface DummyJsonApi {
         @Path("id") id: Int,
         @Query("select") select: String,
     ): UserDto
+
+    /**
+     * `POST carts/add`: a new cart for one user (Phase 6). DummyJSON only simulates it: it returns
+     * the cart but stores nothing. An unknown user is HTTP 404; an unknown product is left out of
+     * the returned cart's `products`.
+     */
+    @POST("carts/add")
+    suspend fun addToCart(
+        @Body body: AddToCartRequestDto,
+    ): CartDto
 }

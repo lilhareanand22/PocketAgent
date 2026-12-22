@@ -1,5 +1,6 @@
 package com.example.pocketagent.domain.model
 
+import com.example.pocketagent.domain.guardrails.GuardReport
 import kotlinx.serialization.json.JsonObject
 
 /*
@@ -70,7 +71,16 @@ enum class ToolErrorKind {
 
     /** The data service could not be reached or failed. */
     UNAVAILABLE,
+
+    /** The user denied a call to a tool that needs confirmation (Phase 6). */
+    DENIED_BY_USER,
 }
+
+/** Whether calls to the tool [name] need the user's approval (Phase 6, design D4). */
+data class ToolPolicy(
+    val name: String,
+    val requiresConfirmation: Boolean,
+)
 
 /** What running one tool call produced. */
 sealed interface ToolOutcome {
@@ -104,14 +114,44 @@ sealed interface AgentFailure {
     data class StepLimitReached(
         val maxRequests: Int,
     ) : AgentFailure
+
+    /** A guard layer stopped the question, so no agent request was made (Phase 6). */
+    data class Blocked(
+        val report: GuardReport,
+    ) : AgentFailure
+
+    /** The judge gave no verdict, so the question was not sent (fail closed, Phase 6). */
+    data class GuardUnavailable(
+        val report: GuardReport,
+    ) : AgentFailure
 }
 
 /**
- * Progress of one agent run, in order. A run emits [Thinking] before every model request,
- * [ToolStarted] and [ToolFinished] around every tool call, and ends with exactly one
- * [Answered] or [Failed].
+ * Progress of one agent run, in order. A run starts with [Checking] and [GuardChecked], then
+ * emits [Thinking] before every model request, [ToolStarted] and [ToolFinished] around every
+ * tool call (with [AwaitingConfirmation] and [ConfirmationResolved] before a sensitive one),
+ * and ends with exactly one [Answered] or [Failed].
  */
 sealed interface AgentEvent {
+    /** The input guards are checking the question (Phase 6). */
+    data object Checking : AgentEvent
+
+    /** The guards' result; the run continues only when it is allowed. */
+    data class GuardChecked(
+        val report: GuardReport,
+    ) : AgentEvent
+
+    /** The run waits for the user to approve or deny [call]. */
+    data class AwaitingConfirmation(
+        val call: ToolCall,
+    ) : AgentEvent
+
+    /** The user decided about [call]. */
+    data class ConfirmationResolved(
+        val call: ToolCall,
+        val approved: Boolean,
+    ) : AgentEvent
+
     /** A request to the model is about to be sent. */
     data object Thinking : AgentEvent
 

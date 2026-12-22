@@ -12,7 +12,7 @@ PocketAgent is an educational native Android app (Kotlin, Jetpack Compose, MVVM 
 | 3 | Chat | Streaming replies with server-sent events (`okhttp-sse`) and a Kotlin `Flow`: streaming/one-shot toggle, Stop that keeps the partial reply, retry after an interruption | Done (change archived as `2026-12-16-phase-3-streaming`; spec `ai-chat-streaming`); guide: [phase-3-streaming.md](phase-3-streaming.md) |
 | 4 | Agent | Function / tool calling: the model calls two registered Kotlin tools (`search_products`, `get_user`) that fetch from DummyJSON; at most 5 model requests per question; collapsible step cards | Done (change archived as `2026-12-22-phase-4-agent-tools`; specs `agent-tool-calling`, `agent-tools`); guide: [phase-4-agent-tools.md](phase-4-agent-tools.md) |
 | 5 | Structured | Structured output: support-ticket triage decoded into a `TicketTriage` data class with kotlinx-serialization; a Prompt only / JSON mode / Strict schema toggle; on-device decoding that shows schema mismatches, refusals and cut-off replies; a hand-written JSON Schema kept in step with the data class by a test | Done (change archived as `2026-12-22-phase-5-structured-output`; spec `structured-output`); guide: [phase-5-structured-output.md](phase-5-structured-output.md) |
-| 6 | Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions; prompt-length limits and keeping the assistant on topic | Not planned yet |
+| 6 | Guardrails | Input guards on every Agent question: a 1000-character limit, injection-phrase rules and an LLM judge (strict structured output) for topic and injection, failing closed; a sensitive `add_to_cart` tool that runs only after Approve; a Guardrails inspector that shows each layer's verdict | Done (change archived as `2026-12-22-phase-6-guardrails`; specs `agent-guardrails`, `agent-tool-confirmation`, `guardrails-inspector`); guide: [phase-6-guardrails.md](phase-6-guardrails.md) |
 | 7 | Eval Lab | Predefined evaluation cases run against the agent, with PASS / FAIL results | Not planned yet |
 | 8 | – | To be defined | – |
 
@@ -29,4 +29,4 @@ All work happens on the current branch; no extra feature branches are created.
 
 ## Open housekeeping
 
-- None. Phases 1–5 are archived and their specs are in `openspec/specs/`.
+- None. Phases 1–6 are archived and their specs are in `openspec/specs/`.

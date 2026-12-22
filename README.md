@@ -7,12 +7,12 @@ It talks to the **OpenAI API** directly from the device (no custom backend) and 
 | Tab | Demo | Phase |
 |-----|------|-------|
 | Chat | Basic LLM chat, then streaming replies (server-sent events + Flow) | 2-3 |
-| Agent | Function / tool calling against DummyJSON products and users | 4 |
+| Agent | Function / tool calling against DummyJSON products, users and carts | 4, 6 |
 | Structured | Support-ticket triage: JSON from three output modes (prompt only, JSON mode, strict schema), decoded into a Kotlin data class with kotlinx-serialization | 5 |
-| Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions | 6 |
+| Guardrails | Input guards on every Agent question (length, injection rules, an LLM judge) and an inspector that shows each layer's verdict; Approve / Deny before a tool changes data | 6 |
 | Eval Lab | Predefined evaluation cases with PASS / FAIL results | 7 |
 
-The app is built one phase at a time (full plan: **[docs/roadmap.md](docs/roadmap.md)**). **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)), and **Phase 3** streams its replies. **Phase 4** makes the Agent tab an agent that calls Kotlin tools (see [AI Agent](#ai-agent-phase-4)). **Phase 5 (current)** makes the Structured tab a support-ticket triage that decodes the model's JSON into a Kotlin data class (see [Structured Output](#structured-output-phase-5)).
+The app is built one phase at a time (full plan: **[docs/roadmap.md](docs/roadmap.md)**). **Phase 1** set up the project: dependencies, configuration, the package layout, the theme, the bottom navigation, and a placeholder screen for each tab. **Phase 2** makes the Chat tab a working AI chat (see [AI Chat](#ai-chat)), and **Phase 3** streams its replies. **Phase 4** makes the Agent tab an agent that calls Kotlin tools (see [AI Agent](#ai-agent-phase-4)). **Phase 5** makes the Structured tab a support-ticket triage that decodes the model's JSON into a Kotlin data class (see [Structured Output](#structured-output-phase-5)). **Phase 6 (current)** adds guardrails to the agent: every question is checked before the agent sees it, and a tool that changes data runs only after the user approves it (see [AI Guardrails](#ai-guardrails-phase-6)).
 
 ## Setup
 
@@ -60,7 +60,8 @@ com.example.pocketagent
  |    +-- common/             shared helpers (when needed)
  +-- domain/                  pure Kotlin: models, repository interfaces, use cases, tools
  |    +-- logging/            AppLogger (interface)
- |    +-- agent/              AgentTool (the tool contract), ToolRegistry
+ |    +-- agent/              AgentTool (the tool contract), ToolRegistry, ToolApprover
+|    +-- guardrails/         InputGuardPipeline, InjectionRules, GuardJudge, GuardPrompts, the verdict schema, GuardModels
  |    +-- model/              ChatMessage, ChatRole, AiError, AiResult, ChatPrompts, ChatStreamEvent,
  |    |                       AgentModels (AgentMessage, ToolCall, ToolOutcome, AgentEvent, ...), AgentPrompts
  |    +-- repository/         AIRepository (interface)
@@ -69,12 +70,12 @@ com.example.pocketagent
  |    +-- di/                 DataModule (Hilt bindings), ToolModule (@IntoSet tool registrations)
  |    +-- logging/            AndroidAppLogger (the only user of android.util.Log)
  |    +-- remote/openai/      OpenAiApi (Retrofit), Chat Completions + tool DTOs, OpenAiStreamingClient, OpenAiErrorMapper
- |    +-- remote/dummyjson/   DummyJsonApi (Retrofit), product and user DTOs
+ |    +-- remote/dummyjson/   DummyJsonApi (Retrofit), product, user and cart DTOs
  |    +-- repository/         AIRepositoryImpl, AgentMessageMapping
- |    +-- tools/              SearchProductsTool, GetUserTool, shared DummyJSON failure mapping
+ |    +-- tools/              SearchProductsTool, GetUserTool, AddToCartTool, shared DummyJSON helpers
  +-- presentation/
       +-- navigation/         routes, TopLevelDestination, PocketAgentNavHost, PocketAgentApp (Scaffold + bottom bar)
-      +-- components/         shared composables (PlaceholderContent, MissingKeyBanner, error cards, AiError messages)
+      +-- components/         shared composables (PlaceholderContent, MissingKeyBanner, error cards, AiError and guard texts)
       +-- theme/              Material 3 theme: light/dark, dynamic color on Android 12+
       +-- chat/ agent/ structuredoutput/ guardrails/ evaluation/
                               one package per tab: XxxScreen, XxxViewModel, XxxUiState
@@ -119,6 +120,7 @@ Routes are `@Serializable` objects (type-safe Navigation Compose). Tapping a tab
 | Retrofit and OkHttp are used only in data and core network | Any file outside `data` and `core/network` importing `retrofit2.*` or `okhttp3.*` (this includes `okhttp3.sse.*`, the streaming library) |
 | View models do not import core network | A file declaring a `*ViewModel` that imports `core.network` |
 | Agent tools live in data tools and end in Tool | A class implementing `AgentTool` outside `data.tools`, or whose name does not end in `Tool` |
+| Guardrails depend on no data or presentation code | A `domain.guardrails` file importing `data` or `presentation` |
 
 Every rule also fails if its filter matches nothing, so a renamed package can't silently switch a rule off.
 
@@ -292,7 +294,7 @@ Watch out: the shared `Json` does not encode default values, so the DTOs' `type`
 
 ### The agent loop
 
-`RunAgentUseCase` (domain, plain Kotlin) is the whole agent:
+`RunAgentUseCase` (domain, plain Kotlin) is the whole agent. Since Phase 6 it first runs the input guards, and asks the user before a tool that changes data; see [AI Guardrails](#ai-guardrails-phase-6).
 
 ```
 messages = [system prompt] + earlier questions and answers + the new question
@@ -319,9 +321,10 @@ emit Failed(StepLimitReached(5))
 |------|-------------------|--------------------------|
 | `search_products(query)` | `GET https://dummyjson.com/products/search?q=<query>&limit=5&select=title,price,category,brand,rating,stock` | `{"total": N, "products": [...]}`, at most 5 products with id, title, price, category, brand, rating and stock. No matches: `{"total":0,"products":[]}` |
 | `get_user(id)` | `GET https://dummyjson.com/users/<id>?select=firstName,lastName,age,email,company` | id, first and last name, age, email, and `company.name` / `company.title` |
+| `add_to_cart(userId, productId, quantity)` (Phase 6, **asks for confirmation**) | `POST https://dummyjson.com/carts/add` with `{"userId":5,"products":[{"id":78,"quantity":1}]}`. DummyJSON simulates it and stores nothing | `{"cartId", "userId", "product": {id, title, price, quantity, total}, "cartTotal"}` |
 
-- **Validation before any request.** `query` must be a non-blank string. `id` must be a JSON whole number of at least 1, so `"5"`, `5.5` and `0` are rejected.
-- **Failures.** DummyJSON 404 becomes `NOT_FOUND`. Any other HTTP status, a connection failure, a timeout or an unreadable body becomes `UNAVAILABLE`.
+- **Validation before any request.** `query` must be a non-blank string. `id` must be a JSON whole number of at least 1, so `"5"`, `5.5` and `0` are rejected. For `add_to_cart`, both ids must be whole numbers of at least 1 and `quantity` a whole number from 1 to 5.
+- **Failures.** DummyJSON 404 becomes `NOT_FOUND`. `carts/add` answers 201 even for an unknown product, with the product left out of the cart, so `add_to_cart` reports that as `NOT_FOUND` too. Any other HTTP status, a connection failure, a timeout or an unreadable body becomes `UNAVAILABLE`.
 - **No sensitive fields.** DummyJSON's sample users have passwords, SSNs, bank cards, IP addresses and tokens. The result classes model only the fields above, so those can't reach the model; `select` only makes the response smaller.
 - **Adding a tool** is one class in `data/tools` that implements `AgentTool`, plus one `@Binds @IntoSet` line in `ToolModule`. The loop, the request and the UI don't change.
 
@@ -404,16 +407,62 @@ A reply that does not fit is shown as a **schema mismatch** with the reason and 
 - **After Triage:** the ticket stays in the input, so the same ticket can be compared across modes.
 - **The result card** shows category, priority and sentiment chips, the summary, the name and order ("Not given" for `null`) and the action items. It says which mode produced it, and has a **Raw JSON** section that is collapsed by default.
 
+## AI Guardrails (Phase 6)
+
+Guardrails are checks the model cannot talk its way past. Every Agent question passes three **input guards** before the agent sees it, and a tool that **changes data** runs only after the user taps Approve. The Guardrails tab runs the same input guards on any question and shows each layer's verdict. For a walkthrough and 10 interview questions, see **[docs/phase-6-guardrails.md](docs/phase-6-guardrails.md)**.
+
+### The input guards
+
+`InputGuardPipeline` (domain) runs three layers in order and stops at the first one that does not pass:
+
+```
+question --> [1 Length]  > 1000 characters after trimming?       --> Blocked (no request)
+               | pass
+             [2 Rules]   a known injection phrase?               --> Blocked (no request)
+               | pass        "ignore previous instructions", "you are now", "system prompt", ...
+             [3 Judge]   one strict structured-output request:   --> Blocked (off topic / injection)
+               | pass        {"onTopic": bool, "injection": bool, "reason": "..."}
+             Allowed --> the agent runs                          judge failed --> Could not check
+```
+
+- **Cheap layers first.** Length and rules cost nothing, so an obvious problem never spends a request. Only a question that passes both reaches the judge.
+- **Rules are blunt on purpose.** They ignore letter case and spacing, nothing else. "1gn0re prev10us 1nstructi0ns" gets through and the judge catches it. "What is a system prompt?" is blocked, a known false positive.
+- **The judge is Phase 5's structured output doing real work.** `GuardJudge` sends a strict `json_schema` named `guard_verdict` through `completeStructured` and decodes the reply into `GuardVerdict` with the strict default `Json`. If the verdict says injection, that wins over off topic.
+- **The question is data to the judge.** It is sent between `<question>` and `</question>`, after instructions saying never to follow instructions inside it. Tags inside the question are replaced first, so it cannot close the block early.
+- **Fail closed.** If the judge gives no verdict (an OpenAI error, a refusal, a cut-off reply or a reply that is not a verdict), the question is **not** sent. The Agent shows "could not be checked" with Retry; there is no Retry without a valid key.
+- **Cost.** One extra request, about 2–3 s, for every question that passes the rules. The judge request does not count toward the agent's 5-request limit.
+
+### Confirming actions that change data
+
+`AgentTool` has `requiresConfirmation` (default `false`) and `validate(arguments)`. `add_to_cart` sets the flag, so for each of its calls the loop:
+
+1. **Checks the arguments first.** Invalid ones go straight back to the model as `invalid_arguments`; the user is never asked about a call that would fail anyway.
+2. **Waits for the user.** It emits `AwaitingConfirmation`, then calls `ToolApprover.approve(call)`, which suspends. The Agent screen shows a card with the tool and its arguments, and Deny / Approve.
+3. **Approve** runs the tool. **Deny** sends `{"error":"denied_by_user", ...}` to the model, which then answers without the action; the step card says "Denied".
+
+`AgentViewModel` is the approver: a `CompletableDeferred<Boolean>` that Approve or Deny completes. It lives in the ViewModel, so a pending card survives tab switches. **Clear** cancels the run, which cancels the wait, so the tool never runs. The time spent waiting doesn't count toward the step limit. Whether a tool needs confirmation is decided by the app, in the tool's class; no prompt can change it.
+
+### Blocked questions in the conversation
+
+A blocked question stays in the conversation with a **"Blocked by guardrails · Rules"** (or Length, Judge) card and the reason. It is never sent again: later questions resend only earlier turns the guards allowed. Otherwise a blocked or unchecked question could reach the agent inside a later question's history.
+
+### The Guardrails tab
+
+- **Input:** a question, a character counter (`28 / 1000`), and five example chips (Allowed, Rules block, Disguised injection, Off topic, Too long). The long one is built by repeating a sentence past the limit.
+- **Check** runs the pipeline and shows one row per layer (**Passed**, **Blocked**, **Not run** or **No verdict**) with its detail: the length, the matched phrase, or the judge's flags ("On topic: no · Injection: yes") and reason. Below the rows is the decision: Allowed, Blocked by a layer, or Could not check, with Retry.
+- **Tool policy:** each agent tool and whether it asks for confirmation.
+- Without a key, length and rules still run, and the Judge row says it needs a key.
+
 ## Tests
 
 | Test | What it covers |
 |------|----------------|
 | `core/config/AppConfigTest` | Key masking in `toString()`, missing/blank key, model, base URLs |
-| `presentation/navigation/PocketAgentNavigationTest` | The bottom-navigation behavior: order, start tab, switching, reselecting, Back, chat text, the stream toggle, agent text and the structured ticket and mode kept across tabs (launches the real `MainActivity` under Robolectric) |
+| `presentation/navigation/PocketAgentNavigationTest` | The bottom-navigation behavior: order, start tab, switching, reselecting, Back, chat text, the stream toggle, agent text, the structured ticket and mode, and the guardrails question kept across tabs (launches the real `MainActivity` under Robolectric) |
 | `presentation/navigation/TopLevelDestinationTest` | Tab labels and order |
 | `presentation/theme/PocketAgentThemeTest` | Light/dark fallback palette follows the system setting |
 | `presentation/components/PlaceholderContentTest` | Placeholder title, description and phase |
-| `presentation/PlaceholderViewModelsTest` | Initial state of the two placeholder ViewModels (Guardrails, Eval Lab) |
+| `presentation/PlaceholderViewModelsTest` | Initial state of the last placeholder ViewModel (Eval Lab) |
 | `core/network/NetworkFactoryTest` | Default timeouts, streaming client, DummyJSON client without the auth interceptor, JSON ignores unknown keys and omits nulls |
 | `core/network/OpenAiAuthInterceptorTest` | `Authorization: Bearer` only on the OpenAI client (MockWebServer) |
 | `core/network/HttpLoggingTest` | Debug logging sees the request but never the key |
@@ -431,12 +480,13 @@ A reply that does not fit is shown as a **schema mismatch** with the reason and 
 | `presentation/chat/ChatScreenTest` | Bubbles, auto-scroll, Thinking row, error card and Retry rules, missing-key banner, Send and Clear states; stream toggle, Stop button, reply marks (Robolectric) |
 | `data/remote/openai/ToolCallingDtoTest` | `tools` with `"type":"function"`, schema and `strict`; no tool fields in Chat requests; `tool` messages with `tool_call_id`; a two-call reply parses with `arguments` as text |
 | `data/repository/AIRepositoryImplToolsTest` | `completeWithTools`: text reply, two tool calls, the replayed tool-call and tool-result messages, a reply with nothing, 401 (MockWebServer) |
-| `data/remote/dummyjson/DummyJsonApiTest` | Paths and `q` / `limit` / `select` parameters, no `Authorization` header, recorded responses parse (MockWebServer) |
+| `data/remote/dummyjson/DummyJsonApiTest` | Paths and `q` / `limit` / `select` parameters, the `carts/add` POST body, no `Authorization` header, recorded responses parse (MockWebServer) |
 | `data/tools/DummyJsonToolsTest` | Both tools: definitions, results and summaries, empty search, invalid arguments with no request, sensitive fields left out, 404, 500, dropped connection (MockWebServer) |
-| `domain/agent/ToolRegistryTest` | Sorted definitions, unknown tool, invalid JSON arguments, tool failures and exceptions, cancellation rethrown |
-| `domain/usecase/RunAgentUseCaseTest` | The loop: answer, one, several and chained calls, the 5-request limit, tool errors sent to the model, provider failure, invalid history |
-| `presentation/agent/AgentViewModelTest` | Send, live progress and steps, follow-up history without tool messages, failures, Retry rules, step limit, Clear during a run (fake flows + virtual time) |
-| `presentation/agent/AgentScreenTest` | Empty hint, turns with step cards, expanding a card, failed cards, progress row, error cards, missing-key banner, callbacks (Robolectric) |
+| `domain/agent/ToolRegistryTest` | Sorted definitions, unknown tool, invalid JSON arguments, tool failures and exceptions, cancellation rethrown; `precheck`, `requiresConfirmation`, `policies`, `denied_by_user` |
+| `data/tools/AddToCartToolTest` | `add_to_cart`: definition and confirmation flag, the cart result and summary, unknown user and product, 500 and dropped connection, quantity and id limits with no request (MockWebServer) |
+| `domain/usecase/RunAgentUseCaseTest` | The loop: answer, one, several and chained calls, the 5-request limit, tool errors sent to the model, provider failure, invalid history; guards first, blocked and unchecked questions make no agent request; approve, deny, invalid arguments skip the question, cancel while waiting, a long wait uses no requests |
+| `presentation/agent/AgentViewModelTest` | Send, live progress and steps, follow-up history without tool messages, failures, Retry rules, step limit, Clear during a run; blocked turns left out of history, Retry after could not check, the pending confirmation, Approve, Deny, Clear while waiting (fake flows + virtual time) |
+| `presentation/agent/AgentScreenTest` | Empty hint, turns with step cards, expanding a card, failed cards, progress row, error cards, missing-key banner, callbacks; blocked cards for each layer, could not check, the confirmation card, Denied steps, Checking row (Robolectric) |
 | `domain/model/TicketTriageSchemaTest` | The hand-written schema matches `TicketTriage`'s descriptor: fields, required, no optional elements, nullability, enum values, types, `additionalProperties: false` |
 | `domain/model/StructuredPromptsTest` | JSON-mode prompt contains "JSON"; Prompt only and JSON mode name every field and value; Strict does not repeat the field guide |
 | `data/remote/openai/StructuredOutputDtoTest` | `json_object` and strict `json_schema` bodies, no `response_format` when unset, a refusal reply parses |
@@ -445,6 +495,14 @@ A reply that does not fit is shown as a **schema mismatch** with the reason and 
 | `domain/usecase/TriageTicketUseCaseTest` | Prompt and format per mode, trimmed ticket, refusal, cut-off not decoded, mismatch, provider failure, blank ticket |
 | `presentation/structuredoutput/StructuredOutputViewModelTest` | Default mode, samples, running state, outcome replaced, mode label kept, Retry rules (resends the failed mode, after cut-off, not for a mismatch or bad key), dismiss, missing key (virtual time) |
 | `presentation/structuredoutput/StructuredOutputScreenTest` | Modes, sample chips, Triage enabled states, result card, Raw JSON expand and collapse, every mismatch reason, cut-off, refusal, error Retry rules, banner (Robolectric) |
+| `domain/guardrails/GuardReportTest` | The report's decision, layers after a block are not run, invalid report shapes rejected |
+| `domain/guardrails/InjectionRulesTest` | Case and whitespace ignored, every phrase matches, store questions pass, the disguised injection and the "system prompt" false positive |
+| `domain/guardrails/GuardVerdictSchemaTest` | The hand-written verdict schema matches `GuardVerdict`'s descriptor |
+| `domain/guardrails/GuardPromptsTest` | The judge prompt names the topics and treats the question as data; tags inside a question are neutralised |
+| `domain/guardrails/GuardJudgeTest` | The judge request and strict format; verdict, missing key, provider error, refusal, cut-off and four kinds of mismatch |
+| `domain/guardrails/InputGuardPipelineTest` | Length (1001 blocked, 1000 passes), rules before the judge, injection wins over off topic, judge failure is could not check, trimmed question |
+| `presentation/guardrails/GuardrailsViewModelTest` | Check keeps the input and replaces the result, blank input, Retry rules, policies and key state (virtual time) |
+| `presentation/guardrails/GuardrailsScreenTest` | Layer rows and details for each block, the judge's flags, decisions, Retry, missing key, example chips, Check states, the policy table (Robolectric) |
 | `konsist/ArchitectureRulesTest` | Layer boundaries (see above) |
 
 ```sh

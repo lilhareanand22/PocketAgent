@@ -47,23 +47,42 @@ internal suspend fun dummyJsonCall(
 
 internal fun invalidArguments(why: String) = ToolOutcome.Failure(ToolErrorKind.INVALID_ARGUMENTS, why)
 
+/** One property of a tool's parameter schema. */
+internal data class SchemaProperty(
+    val name: String,
+    val type: String,
+    val description: String,
+)
+
 /**
- * The JSON Schema of an object with exactly one required property. `additionalProperties: false`
+ * The JSON Schema of an object whose [properties] are all required. `additionalProperties: false`
  * and "every property required" are what OpenAI's strict mode demands (design D1).
  */
+internal fun objectSchema(properties: List<SchemaProperty>): JsonObject =
+    buildJsonObject {
+        put("type", "object")
+        putJsonObject("properties") {
+            properties.forEach { property ->
+                putJsonObject(property.name) {
+                    put("type", property.type)
+                    put("description", property.description)
+                }
+            }
+        }
+        putJsonArray("required") { properties.forEach { add(JsonPrimitive(it.name)) } }
+        put("additionalProperties", false)
+    }
+
+/** The JSON Schema of an object with exactly one required property. */
 internal fun singlePropertySchema(
     name: String,
     type: String,
     description: String,
-): JsonObject =
-    buildJsonObject {
-        put("type", "object")
-        putJsonObject("properties") {
-            putJsonObject(name) {
-                put("type", type)
-                put("description", description)
-            }
-        }
-        putJsonArray("required") { add(JsonPrimitive(name)) }
-        put("additionalProperties", false)
-    }
+): JsonObject = objectSchema(listOf(SchemaProperty(name, type, description)))
+
+/** The argument [name] when it is a JSON number holding a whole number: not "5" (a string) or 5.5. */
+internal fun JsonObject.wholeNumber(name: String): Int? =
+    (this[name] as? JsonPrimitive)
+        ?.takeUnless { it.isString }
+        ?.content
+        ?.toIntOrNull()

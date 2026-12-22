@@ -23,6 +23,7 @@ import com.example.pocketagent.domain.model.OutputMode
 import com.example.pocketagent.presentation.agent.AGENT_INPUT_TAG
 import com.example.pocketagent.presentation.chat.CHAT_INPUT_TAG
 import com.example.pocketagent.presentation.chat.CHAT_STREAM_TOGGLE_TAG
+import com.example.pocketagent.presentation.guardrails.GUARDRAILS_INPUT_TAG
 import com.example.pocketagent.presentation.structuredoutput.STRUCTURED_TICKET_TAG
 import com.example.pocketagent.presentation.structuredoutput.structuredModeTag
 import com.example.pocketagent.presentation.theme.PocketAgentTheme
@@ -176,6 +177,23 @@ class PocketAgentNavigationTest {
         composeRule.onNodeWithTag(STRUCTURED_TICKET_TAG).assertTextContains("Where is order 88213?")
         composeRule.onNodeWithTag(structuredModeTag(OutputMode.JSON_MODE)).assertIsSelected()
         composeRule.onNodeWithTag(structuredModeTag(OutputMode.STRICT_SCHEMA)).assertIsNotSelected()
+    }
+
+    /**
+     * The inspector's input lives in GuardrailsViewModel, which is kept while the tab is switched
+     * away (spec guardrails-inspector, "Session-only state"). A checked result needs the judge, so
+     * that part is checked on the emulator (task 7.2) instead.
+     */
+    @Test
+    fun `guardrails question survives switching tabs`() {
+        tab("Guardrails").performClick()
+        composeRule.onNodeWithTag(GUARDRAILS_INPUT_TAG).performTextInput("Find me a phone")
+
+        tab("Chat").performClick()
+        composeRule.onNodeWithText("AI Chat").assertIsDisplayed()
+        tab("Guardrails").performClick()
+
+        composeRule.onNodeWithTag(GUARDRAILS_INPUT_TAG).assertTextContains("Find me a phone")
     }
 
     /**
