@@ -11,7 +11,7 @@ PocketAgent is an educational native Android app (Kotlin, Jetpack Compose, MVVM 
 | 2 | Chat | Basic LLM chat with the Chat Completions API: message roles, resent history, typed errors with Retry, missing-key banner, Clear, redacted debug logging | Done (change archived as `2026-12-16-phase-2-ai-chat`; specs `ai-chat`, `ai-error-handling`); guide: [phase-2-ai-chat.md](phase-2-ai-chat.md) |
 | 3 | Chat | Streaming replies with server-sent events (`okhttp-sse`) and a Kotlin `Flow`: streaming/one-shot toggle, Stop that keeps the partial reply, retry after an interruption | Done (change archived as `2026-12-16-phase-3-streaming`; spec `ai-chat-streaming`); guide: [phase-3-streaming.md](phase-3-streaming.md) |
 | 4 | Agent | Function / tool calling: the model calls two registered Kotlin tools (`search_products`, `get_user`) that fetch from DummyJSON; at most 5 model requests per question; collapsible step cards | Done (change archived as `2026-12-22-phase-4-agent-tools`; specs `agent-tool-calling`, `agent-tools`); guide: [phase-4-agent-tools.md](phase-4-agent-tools.md) |
-| 5 | Structured | Structured output: JSON that matches a schema, parsed into Kotlin data classes with kotlinx-serialization | Not planned yet |
+| 5 | Structured | Structured output: support-ticket triage decoded into a `TicketTriage` data class with kotlinx-serialization; a Prompt only / JSON mode / Strict schema toggle; on-device decoding that shows schema mismatches, refusals and cut-off replies; a hand-written JSON Schema kept in step with the data class by a test | In progress (OpenSpec change `phase-5-structured-output`): task groups 1–5 done (domain, wire format, decoding, ViewModel, UI; `verifyAll` passes); docs (group 6) and the emulator check (group 7) still open |
 | 6 | Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions; prompt-length limits and keeping the assistant on topic | Not planned yet |
 | 7 | Eval Lab | Predefined evaluation cases run against the agent, with PASS / FAIL results | Not planned yet |
 | 8 | – | To be defined | – |
@@ -29,4 +29,5 @@ All work happens on the current branch; no extra feature branches are created.
 
 ## Open housekeeping
 
-- None. Phases 1–4 are archived and their specs are in `openspec/specs/`.
+- Phases 1–4 are archived and their specs are in `openspec/specs/`.
+- Phase 5: decide `reasoning_effort` for structured requests during the emulator check (open question in the change's `design.md`).
