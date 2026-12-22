@@ -89,7 +89,7 @@
 
 ## 7. Manual check (needs the user's OK: uses real API credit)
 
-- [ ] 7.1 With the user's approval, run the app on `emulator-5554` against the real API and check:
+- [x] 7.1 With the user's approval, run the app on `emulator-5554` against the real API and check:
   1. Strict schema on each sample gives a result card, and the "neither name nor order" sample shows "Not given" twice;
   2. JSON mode on the same samples gives valid JSON; note any mismatch and its reason;
   3. Prompt only on the mixed-topic sample; note whether it gives a mismatch (code fence, wrong enum, extra field) or a clean result;

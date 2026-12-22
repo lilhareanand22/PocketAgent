@@ -359,7 +359,7 @@ The Structured tab triages a customer support ticket. The model replies with JSO
 | JSON mode | `{"type": "json_object"}` | valid JSON, of any shape. The messages must contain the word "JSON", or the API answers 400 |
 | Strict schema (default) | `{"type": "json_schema", "json_schema": {"name": "ticket_triage", "strict": true, "schema": {...}}}` | JSON that follows the schema |
 
-Structured requests do not send `reasoning_effort`, so the model's default applies.
+Structured requests do not send `reasoning_effort`, so the model's default applies. On the emulator, a request took about 2–2.5 s and used about 60 reasoning tokens, and no reply was cut off.
 
 ### Strict mode's schema rules
 

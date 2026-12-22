@@ -174,6 +174,7 @@ Success → `Parsed(triage, prettyJson)`, where `prettyJson` is the element re-e
 
 Nothing to migrate: the change replaces a placeholder tab and adds optional request fields. To roll back, revert the change; Chat and Agent do not depend on it.
 
-## Open Questions
+## Resolved During the Manual Check
 
-- **`reasoning_effort` for structured requests.** Left at the model's default. Decide during the manual check from latency and whether replies get cut off. Changing it only adds one optional field on structured requests, so specs and tasks are unaffected.
+- **`reasoning_effort` for structured requests: keep the model's default (not sent).** On the emulator against the configured model (task 7.1), each structured request took about 2.1–2.4 s (OkHttp timings), used about 60 reasoning tokens out of the 4096-token limit, and ended with `finish_reason: "stop"`; no reply was cut off. Strict `json_schema` was accepted. Unlike tool calls (Phase 4 D1), structured output does not require reasoning off, so there is no reason to send the field.
+- **Prompt only did not fail in practice.** All four samples, and a ticket that asked for Spanish, an extra `language` field and capital-letter priority, decoded cleanly in Prompt only mode; the model kept the field names and lower-case enum values and only wrote the summary in Spanish. This is the "Prompt only works too well" risk above: the mismatch path is covered by `TriageDecoderTest` and `StructuredOutputScreenTest`, and the guide explains why it still matters with other models and prompts.

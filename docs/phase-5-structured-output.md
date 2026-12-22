@@ -139,7 +139,7 @@ The wire DTOs are in `main/data/remote/openai/ChatCompletionDtos.kt`:
 
 It returns `StructuredReply(content, refusal, finishReason)` for `choices[0]` **without deciding what it means**. It rejects only an empty reply: no choices, or neither text nor refusal (unless `finish_reason` is `length`, which explains the empty text). Deciding what the reply means is the use case's job, as in Phase 4.
 
-No `reasoning_effort` is sent: structured output, unlike tools, does not need reasoning off. Whether to lower it for speed is an open question for the emulator check.
+No `reasoning_effort` is sent: structured output, unlike tools, does not need reasoning off. The emulator check confirmed the default is fine (see below).
 
 ### Decoding on the device
 
@@ -217,6 +217,21 @@ The four samples are written to exercise the cases:
 2. **Late delivery:** an order number only;
 3. **Angry defect:** all caps, neither name nor order;
 4. **Mixed topics:** account and billing, with "not urgent-ish, but kind of important", to tempt Prompt only into an invalid value.
+
+### What the emulator check showed
+
+Run against the real API on the configured model:
+
+| Check | Result |
+|---|---|
+| Strict schema on the samples | Every reply decoded. "Angry defect" gave `null` for both name and order ("Not given" twice). Strict `json_schema` was accepted |
+| JSON mode | Valid, decodable JSON on every try |
+| Prompt only | **No mismatch.** All 4 samples decoded, and so did a ticket asking for Spanish, an extra `language` field and capital-letter priority; only the summary came back in Spanish |
+| Latency, tokens | About 2.1–2.4 s per request; about 60 reasoning tokens of the 4096 limit; `finish_reason: "stop"`, never cut off |
+| Offline, then Retry | "Can't reach OpenAI…" with Dismiss and Retry. Retry after switching to Prompt still sent `json_schema` |
+| Logcat | `response_format` absent, `json_object` or `json_schema` as expected; no `reasoning_effort`; `Authorization` redacted; the key never appears |
+
+The Prompt-only result is a lesson in itself: a strong model following a clear field guide usually gets it right, which is exactly why the failures are dangerous. They are rare, so they reach production unnoticed. The unit tests cover every mismatch reason, and the decoder catches them on any model.
 
 ### How the tests cover it
 
