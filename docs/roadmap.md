@@ -7,10 +7,10 @@ PocketAgent is an educational native Android app (Kotlin, Jetpack Compose, MVVM 
 | Phase | Tab | What it covers | Status |
 |-------|-----|----------------|--------|
 | 0 | – | Verification pipeline: one `./gradlew verifyAll` command (ktlint → detekt → assemble → unit tests → Android Lint) and GitHub Actions CI | Done |
-| 1 | all | Foundation: dependencies, `AppConfig` with the key from `local.properties`, package layout, theme, five-tab navigation, placeholder screens, Konsist layer rules | Done (OpenSpec change `phase-1-foundation`, not archived) |
+| 1 | all | Foundation: dependencies, `AppConfig` with the key from `local.properties`, package layout, theme, five-tab navigation, placeholder screens, Konsist layer rules | Done (change archived as `2026-12-22-phase-1-foundation`; specs `app-configuration`, `app-navigation`) |
 | 2 | Chat | Basic LLM chat with the Chat Completions API: message roles, resent history, typed errors with Retry, missing-key banner, Clear, redacted debug logging | Done (change archived as `2026-12-16-phase-2-ai-chat`; specs `ai-chat`, `ai-error-handling`); guide: [phase-2-ai-chat.md](phase-2-ai-chat.md) |
 | 3 | Chat | Streaming replies with server-sent events (`okhttp-sse`) and a Kotlin `Flow`: streaming/one-shot toggle, Stop that keeps the partial reply, retry after an interruption | Done (change archived as `2026-12-16-phase-3-streaming`; spec `ai-chat-streaming`); guide: [phase-3-streaming.md](phase-3-streaming.md) |
-| 4 | Agent | Function / tool calling: the model calls two registered Kotlin tools (`search_products`, `get_user`) that fetch from DummyJSON; at most 5 model requests per question; collapsible step cards | Done (OpenSpec change `phase-4-agent-tools`, not archived yet); guide: [phase-4-agent-tools.md](phase-4-agent-tools.md) |
+| 4 | Agent | Function / tool calling: the model calls two registered Kotlin tools (`search_products`, `get_user`) that fetch from DummyJSON; at most 5 model requests per question; collapsible step cards | Done (change archived as `2026-12-22-phase-4-agent-tools`; specs `agent-tool-calling`, `agent-tools`); guide: [phase-4-agent-tools.md](phase-4-agent-tools.md) |
 | 5 | Structured | Structured output: JSON that matches a schema, parsed into Kotlin data classes with kotlinx-serialization | Not planned yet |
 | 6 | Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions; prompt-length limits and keeping the assistant on topic | Not planned yet |
 | 7 | Eval Lab | Predefined evaluation cases run against the agent, with PASS / FAIL results | Not planned yet |
@@ -29,4 +29,4 @@ All work happens on the current branch; no extra feature branches are created.
 
 ## Open housekeeping
 
-- Archive `phase-1-foundation` so its specs (`app-configuration`, `app-navigation`) move into `openspec/specs/`. Phases 2 and 3 are archived.
+- None. Phases 1–4 are archived and their specs are in `openspec/specs/`.
