@@ -14,7 +14,8 @@ PocketAgent is an educational native Android app (Kotlin, Jetpack Compose, MVVM 
 | 5 | Structured | Structured output: support-ticket triage decoded into a `TicketTriage` data class with kotlinx-serialization; a Prompt only / JSON mode / Strict schema toggle; on-device decoding that shows schema mismatches, refusals and cut-off replies; a hand-written JSON Schema kept in step with the data class by a test | Done (change archived as `2026-12-22-phase-5-structured-output`; spec `structured-output`); guide: [phase-5-structured-output.md](phase-5-structured-output.md) |
 | 6 | Guardrails | Input guards on every Agent question: a 1000-character limit, injection-phrase rules and an LLM judge (strict structured output) for topic and injection, failing closed; a sensitive `add_to_cart` tool that runs only after Approve; a Guardrails inspector that shows each layer's verdict | Done (change archived as `2026-12-22-phase-6-guardrails`; specs `agent-guardrails`, `agent-tool-confirmation`, `guardrails-inspector`); guide: [phase-6-guardrails.md](phase-6-guardrails.md) |
 | 7 | Eval Lab | A guardrails evaluation: 10 labeled questions run through the Agent's input guards, judge-decided cases 3 times, a strict pass rule, and a summary that separates missed attacks from false alarms; Run suite and Stop with live progress; the last placeholder removed | Done (change archived as `2026-12-23-phase-7-eval-lab`; spec `eval-lab`); guide: [phase-7-eval-lab.md](phase-7-eval-lab.md) |
-| 8 | – | To be defined | – |
+| 8 | – | README rewrite: project description, architecture, a table of the Agent, Structured, Guardrails and Eval Lab demos with their best use cases, and 10 cross-topic interview questions with use cases and examples | Done (docs only, no OpenSpec change) |
+| 9 | – | To be defined | – |
 
 ## How each phase is delivered
 
