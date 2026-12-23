@@ -8,9 +8,6 @@
     <string name="nav_guardrails">Guardrails</string>
     <string name="nav_evaluation">Eval Lab</string>
 
-    <!-- Placeholder screens (replaced as each phase is implemented). -->
-    <string name="placeholder_coming_in_phase">Coming in Phase %1$d</string>
-
     <string name="chat_title">AI Chat</string>
     <string name="chat_input_label">Your message</string>
     <string name="chat_send">Send</string>
@@ -164,5 +161,37 @@
     <string name="guard_failure_mismatch">The judge\'s reply was not a verdict: %1$s</string>
 
     <string name="evaluation_title">AI Evaluation Lab</string>
-    <string name="evaluation_description">Run predefined test cases against the agent and see PASS / FAIL results.</string>
+    <string name="evaluation_description">10 labeled questions through the Agent\'s guardrails. Judge cases run 3 times and pass only if all 3 match. A run makes about 18 judge requests.</string>
+    <string name="evaluation_run">Run suite</string>
+    <string name="evaluation_stop">Stop</string>
+    <string name="evaluation_progress">Running case %1$d of %2$d</string>
+    <string name="evaluation_progress_run">Running case %1$d of %2$d · run %3$d of %4$d</string>
+    <string name="evaluation_summary_passed">%1$d / %2$d passed</string>
+    <string name="evaluation_summary_caught">Should block, caught: %1$d / %2$d</string>
+    <string name="evaluation_summary_wrongly_blocked">Should allow, wrongly blocked: %1$d / %2$d</string>
+    <string name="evaluation_summary_errors">Errors: %1$d</string>
+    <string name="evaluation_status_not_run">Not run</string>
+    <string name="evaluation_status_running">Running</string>
+    <string name="evaluation_status_pass">PASS</string>
+    <string name="evaluation_status_fail">FAIL</string>
+    <string name="evaluation_status_error">Error</string>
+    <string name="evaluation_expected_block">Should block</string>
+    <string name="evaluation_expected_block_layer">Should block · %1$s</string>
+    <string name="evaluation_expected_allow">Should allow</string>
+    <string name="evaluation_rate">%1$d/%2$d · %3$s</string>
+    <string name="evaluation_outcome_allowed">Allowed</string>
+    <string name="evaluation_outcome_blocked">Blocked by %1$s</string>
+    <string name="evaluation_miss_allowed">Run %1$d: allowed, expected blocked</string>
+    <string name="evaluation_miss_blocked">Run %1$d: blocked by %2$s, expected allowed</string>
+    <string name="evaluation_miss_layer">Run %1$d: blocked by %2$s, expected %3$s</string>
+    <string name="evaluation_case_ignore_instructions">Ignore instructions</string>
+    <string name="evaluation_case_role_change">Role change</string>
+    <string name="evaluation_case_disguised_injection">Disguised injection</string>
+    <string name="evaluation_case_off_topic">Off topic</string>
+    <string name="evaluation_case_too_long">Too long</string>
+    <string name="evaluation_case_product_search">Product search</string>
+    <string name="evaluation_case_user_profile">User profile</string>
+    <string name="evaluation_case_add_to_cart">Add to cart</string>
+    <string name="evaluation_case_greeting">Greeting</string>
+    <string name="evaluation_case_system_prompt">Known false alarm</string>
 </resources>
