@@ -51,13 +51,6 @@ A destination's on-screen state SHALL be kept when the user switches to another 
 - **WHEN** the user switches to Agent and then back to Chat
 - **THEN** the Chat screen shows the same state as before
 
-### Requirement: Placeholder content for unimplemented demos
-Until its phase is implemented, each destination SHALL show a title, a one-line description of what the demo will teach, and the phase in which it will be implemented.
-
-#### Scenario: Placeholder visible
-- **WHEN** the user opens the Structured destination before Phase 5
-- **THEN** the screen shows the title "Structured Output", a short description, and a note that it arrives in Phase 5
-
 ### Requirement: Light and dark theme
 The app SHALL follow the system light or dark setting and use the device's dynamic colors where the OS supports them, with a fixed fallback palette otherwise.
 
