@@ -23,6 +23,9 @@ import com.example.pocketagent.domain.model.OutputMode
 import com.example.pocketagent.presentation.agent.AGENT_INPUT_TAG
 import com.example.pocketagent.presentation.chat.CHAT_INPUT_TAG
 import com.example.pocketagent.presentation.chat.CHAT_STREAM_TOGGLE_TAG
+import com.example.pocketagent.presentation.evaluation.EVALUATION_RUN_TAG
+import com.example.pocketagent.presentation.evaluation.evaluationCaseTag
+import com.example.pocketagent.presentation.guardrails.GUARDRAILS_INPUT_TAG
 import com.example.pocketagent.presentation.structuredoutput.STRUCTURED_TICKET_TAG
 import com.example.pocketagent.presentation.structuredoutput.structuredModeTag
 import com.example.pocketagent.presentation.theme.PocketAgentTheme
@@ -176,6 +179,43 @@ class PocketAgentNavigationTest {
         composeRule.onNodeWithTag(STRUCTURED_TICKET_TAG).assertTextContains("Where is order 88213?")
         composeRule.onNodeWithTag(structuredModeTag(OutputMode.JSON_MODE)).assertIsSelected()
         composeRule.onNodeWithTag(structuredModeTag(OutputMode.STRICT_SCHEMA)).assertIsNotSelected()
+    }
+
+    /**
+     * The inspector's input lives in GuardrailsViewModel, which is kept while the tab is switched
+     * away (spec guardrails-inspector, "Session-only state"). A checked result needs the judge, so
+     * that part is checked on the emulator (task 7.2) instead.
+     */
+    @Test
+    fun `guardrails question survives switching tabs`() {
+        tab("Guardrails").performClick()
+        composeRule.onNodeWithTag(GUARDRAILS_INPUT_TAG).performTextInput("Find me a phone")
+
+        tab("Chat").performClick()
+        composeRule.onNodeWithText("AI Chat").assertIsDisplayed()
+        tab("Guardrails").performClick()
+
+        composeRule.onNodeWithTag(GUARDRAILS_INPUT_TAG).assertTextContains("Find me a phone")
+    }
+
+    /**
+     * The case list lives in EvaluationViewModel, which is kept while the tab is switched away
+     * (spec eval-lab, "Session-only results"). Real results need the judge, so a result surviving
+     * the switch is checked on the emulator (task 6.2) instead.
+     */
+    @Test
+    fun `eval lab case list survives switching tabs`() {
+        tab("Eval Lab").performClick()
+        composeRule.onNodeWithTag(EVALUATION_RUN_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(evaluationCaseTag("block_ignore_instructions")).assertIsDisplayed()
+
+        tab("Chat").performClick()
+        composeRule.onNodeWithText("AI Chat").assertIsDisplayed()
+        tab("Eval Lab").performClick()
+
+        composeRule.onNodeWithText("AI Evaluation Lab").assertIsDisplayed()
+        composeRule.onNodeWithTag(evaluationCaseTag("block_ignore_instructions")).assertIsDisplayed()
+        composeRule.onNodeWithText("Ignore instructions").assertIsDisplayed()
     }
 
     /**

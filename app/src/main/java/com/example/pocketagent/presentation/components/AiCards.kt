@@ -49,14 +49,8 @@ fun AiErrorCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val message =
-        if (error is AiError.Server) {
-            stringResource(error.messageRes(), error.code)
-        } else {
-            stringResource(error.messageRes())
-        }
     ErrorCard(
-        message = message,
+        message = aiErrorMessage(error),
         // The provider's own short message, for example "The model ... does not exist".
         detail = (error as? AiError.InvalidResponse)?.detail,
         canRetry = error.canRetry,

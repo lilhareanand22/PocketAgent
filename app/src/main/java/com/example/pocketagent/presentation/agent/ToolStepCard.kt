@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.example.pocketagent.R
+import com.example.pocketagent.domain.model.ToolErrorKind
 import com.example.pocketagent.domain.model.ToolOutcome
 import com.example.pocketagent.domain.model.ToolStep
 import kotlinx.serialization.SerializationException
@@ -62,7 +63,12 @@ fun ToolStepCard(
         modifier = modifier.fillMaxWidth().clickable { expanded = !expanded }.testTag(agentStepTag(step.call.id)),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            StepHeader(name = step.call.name, failed = failure != null, expanded = expanded)
+            StepHeader(
+                name = step.call.name,
+                failed = failure != null,
+                denied = failure?.kind == ToolErrorKind.DENIED_BY_USER,
+                expanded = expanded,
+            )
             Text(text = step.outcome.summaryText(), style = MaterialTheme.typography.bodySmall)
             if (expanded) {
                 Label(R.string.agent_step_arguments)
@@ -84,6 +90,7 @@ fun ToolStepCard(
 private fun StepHeader(
     name: String,
     failed: Boolean,
+    denied: Boolean,
     expanded: Boolean,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -95,7 +102,8 @@ private fun StepHeader(
         Text(text = name, style = MaterialTheme.typography.labelLarge, fontFamily = FontFamily.Monospace)
         if (failed) {
             Text(
-                text = stringResource(R.string.agent_step_failed),
+                // A denial is the user's choice, not an error, so it gets its own label.
+                text = stringResource(if (denied) R.string.agent_step_denied else R.string.agent_step_failed),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.error,
             )

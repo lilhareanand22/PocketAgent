@@ -7,7 +7,6 @@ import com.example.pocketagent.domain.model.ToolDefinition
 import com.example.pocketagent.domain.model.ToolOutcome
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import javax.inject.Inject
 
 /**
@@ -44,12 +43,7 @@ class GetUserTool
         }
 
         /** Accepts only a JSON number that is a whole number of at least 1: not "5", 5.5 or 0. */
-        private fun JsonObject.positiveIntId(): Int? =
-            (this["id"] as? JsonPrimitive)
-                ?.takeUnless { it.isString }
-                ?.content
-                ?.toIntOrNull()
-                ?.takeIf { it >= 1 }
+        private fun JsonObject.positiveIntId(): Int? = wholeNumber("id")?.takeIf { it >= 1 }
 
         companion object {
             const val NAME = "get_user"

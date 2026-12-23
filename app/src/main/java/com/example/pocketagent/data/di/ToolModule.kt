@@ -1,5 +1,6 @@
 package com.example.pocketagent.data.di
 
+import com.example.pocketagent.data.tools.AddToCartTool
 import com.example.pocketagent.data.tools.GetUserTool
 import com.example.pocketagent.data.tools.SearchProductsTool
 import com.example.pocketagent.domain.agent.AgentTool
@@ -23,4 +24,8 @@ abstract class ToolModule {
     @Binds
     @IntoSet
     abstract fun bindGetUserTool(tool: GetUserTool): AgentTool
+
+    @Binds
+    @IntoSet
+    abstract fun bindAddToCartTool(tool: AddToCartTool): AgentTool
 }

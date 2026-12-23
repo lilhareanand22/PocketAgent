@@ -11,10 +11,11 @@ PocketAgent is an educational native Android app (Kotlin, Jetpack Compose, MVVM 
 | 2 | Chat | Basic LLM chat with the Chat Completions API: message roles, resent history, typed errors with Retry, missing-key banner, Clear, redacted debug logging | Done (change archived as `2026-12-16-phase-2-ai-chat`; specs `ai-chat`, `ai-error-handling`); guide: [phase-2-ai-chat.md](phase-2-ai-chat.md) |
 | 3 | Chat | Streaming replies with server-sent events (`okhttp-sse`) and a Kotlin `Flow`: streaming/one-shot toggle, Stop that keeps the partial reply, retry after an interruption | Done (change archived as `2026-12-16-phase-3-streaming`; spec `ai-chat-streaming`); guide: [phase-3-streaming.md](phase-3-streaming.md) |
 | 4 | Agent | Function / tool calling: the model calls two registered Kotlin tools (`search_products`, `get_user`) that fetch from DummyJSON; at most 5 model requests per question; collapsible step cards | Done (change archived as `2026-12-22-phase-4-agent-tools`; specs `agent-tool-calling`, `agent-tools`); guide: [phase-4-agent-tools.md](phase-4-agent-tools.md) |
-| 5 | Structured | Structured output: support-ticket triage decoded into a `TicketTriage` data class with kotlinx-serialization; a Prompt only / JSON mode / Strict schema toggle; on-device decoding that shows schema mismatches, refusals and cut-off replies; a hand-written JSON Schema kept in step with the data class by a test | Implemented (OpenSpec change `phase-5-structured-output`, all tasks done including the emulator check; not archived yet); guide: [phase-5-structured-output.md](phase-5-structured-output.md) |
-| 6 | Guardrails | Prompt and tool-call validation, prompt-injection handling, confirmation of sensitive actions; prompt-length limits and keeping the assistant on topic | Not planned yet |
-| 7 | Eval Lab | Predefined evaluation cases run against the agent, with PASS / FAIL results | Not planned yet |
-| 8 | – | To be defined | – |
+| 5 | Structured | Structured output: support-ticket triage decoded into a `TicketTriage` data class with kotlinx-serialization; a Prompt only / JSON mode / Strict schema toggle; on-device decoding that shows schema mismatches, refusals and cut-off replies; a hand-written JSON Schema kept in step with the data class by a test | Done (change archived as `2026-12-22-phase-5-structured-output`; spec `structured-output`); guide: [phase-5-structured-output.md](phase-5-structured-output.md) |
+| 6 | Guardrails | Input guards on every Agent question: a 1000-character limit, injection-phrase rules and an LLM judge (strict structured output) for topic and injection, failing closed; a sensitive `add_to_cart` tool that runs only after Approve; a Guardrails inspector that shows each layer's verdict | Done (change archived as `2026-12-22-phase-6-guardrails`; specs `agent-guardrails`, `agent-tool-confirmation`, `guardrails-inspector`); guide: [phase-6-guardrails.md](phase-6-guardrails.md) |
+| 7 | Eval Lab | A guardrails evaluation: 10 labeled questions run through the Agent's input guards, judge-decided cases 3 times, a strict pass rule, and a summary that separates missed attacks from false alarms; Run suite and Stop with live progress; the last placeholder removed | Done (change archived as `2026-12-23-phase-7-eval-lab`; spec `eval-lab`); guide: [phase-7-eval-lab.md](phase-7-eval-lab.md) |
+| 8 | – | README rewrite: project description, architecture, a table of the Agent, Structured, Guardrails and Eval Lab demos with their best use cases, and 10 cross-topic interview questions with use cases and examples | Done (docs only, no OpenSpec change) |
+| 9 | – | To be defined | – |
 
 ## How each phase is delivered
 
@@ -29,5 +30,4 @@ All work happens on the current branch; no extra feature branches are created.
 
 ## Open housekeeping
 
-- Phases 1–4 are archived and their specs are in `openspec/specs/`.
-- Review and archive `phase-5-structured-output`, then mark Phase 5 done.
+- None. Phases 1–7 are archived and their specs are in `openspec/specs/`.

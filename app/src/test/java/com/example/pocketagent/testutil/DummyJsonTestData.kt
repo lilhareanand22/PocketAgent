@@ -32,3 +32,17 @@ const val FULL_USER_BODY =
 
 /** DummyJSON's 404 body for an unknown user id. */
 const val USER_NOT_FOUND_BODY = """{"message":"User with id '999' not found"}"""
+
+/** `carts/add` for user 5 with product 78, as the live API answered it (HTTP 201). */
+const val CART_ADDED_BODY =
+    """{"id":209,"products":[{"id":78,"title":"Apple MacBook Pro 14 Inch Space Grey","price":1999.99,
+    "quantity":1,"total":1999.99,"discountPercentage":4.69,"discountedPrice":1906,
+    "thumbnail":"https://cdn.dummyjson.com/product-images/laptops/apple-macbook-pro-14-inch-space-grey/thumbnail.webp"}],
+    "total":1999.99,"discountedTotal":1906,"userId":5,"totalProducts":1,"totalQuantity":1}"""
+
+/** `carts/add` with an unknown product: still HTTP 201, but the product is left out. */
+const val CART_NO_PRODUCT_BODY =
+    """{"id":209,"products":[],"total":0,"discountedTotal":0,"userId":5,"totalProducts":0,"totalQuantity":0}"""
+
+/** DummyJSON's 404 body for `carts/add` with an unknown user. */
+const val CART_USER_NOT_FOUND_BODY = """{"message":"User with id '999' not found"}"""

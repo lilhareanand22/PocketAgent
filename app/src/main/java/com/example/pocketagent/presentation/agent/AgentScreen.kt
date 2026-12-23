@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.pocketagent.R
+import com.example.pocketagent.domain.guardrails.GuardDecision
 import com.example.pocketagent.domain.model.AgentFailure
 import com.example.pocketagent.domain.model.ToolCall
 import com.example.pocketagent.domain.model.ToolErrorKind
@@ -48,6 +49,7 @@ import com.example.pocketagent.presentation.chat.scrollToBottomOf
 import com.example.pocketagent.presentation.components.AiErrorCard
 import com.example.pocketagent.presentation.components.ErrorCard
 import com.example.pocketagent.presentation.components.MissingKeyBanner
+import com.example.pocketagent.presentation.components.text
 import com.example.pocketagent.presentation.theme.PocketAgentTheme
 
 const val AGENT_INPUT_TAG = "agent_input"
@@ -71,6 +73,8 @@ fun AgentScreen(
         onRetry = viewModel::retry,
         onDismissError = viewModel::dismissError,
         onClear = viewModel::clear,
+        onApprove = viewModel::approve,
+        onDeny = viewModel::deny,
         modifier = modifier,
     )
 }
@@ -85,11 +89,13 @@ fun AgentScreen(
     onDismissError: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    onApprove: () -> Unit = {},
+    onDeny: () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         AgentTopBar(canClear = uiState.turns.isNotEmpty() || uiState.isRunning, onClear = onClear)
         if (!uiState.isConfigured) MissingKeyBanner(modifier = Modifier.testTag(AGENT_MISSING_KEY_TAG))
-        TurnList(uiState = uiState, modifier = Modifier.weight(1f))
+        TurnList(uiState = uiState, onApprove = onApprove, onDeny = onDeny, modifier = Modifier.weight(1f))
         uiState.failure?.let { FailureCard(it, uiState.canRetry, onRetry, onDismissError) }
         AgentInputRow(
             input = uiState.input,
@@ -119,6 +125,8 @@ private fun AgentTopBar(
 @Composable
 private fun TurnList(
     uiState: AgentUiState,
+    onApprove: () -> Unit,
+    onDeny: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (uiState.turns.isEmpty()) {
@@ -127,6 +135,7 @@ private fun TurnList(
     }
     val listState = rememberLazyListState()
     val itemCount = uiState.turns.sumOf { it.itemCount } + if (uiState.isRunning) 1 else 0
+    // The newest item, so a step card, the answer, the progress row or the confirmation card is in view.
     // Keep the newest item (a step card, the answer or the progress row) in view as it arrives.
     LaunchedEffect(itemCount) { listState.scrollToBottomOf(itemCount - 1) }
     LazyColumn(
@@ -136,19 +145,23 @@ private fun TurnList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         uiState.turns.forEachIndexed { index, turn -> turnItems(index, turn) }
+        uiState.pendingConfirmation?.let { call ->
+            item(key = "confirm-${call.id}") { ConfirmationCard(call, onApprove = onApprove, onDeny = onDeny) }
+        }
         uiState.progress?.let { progress -> item(key = "progress") { ProgressRow(progress) } }
     }
 }
 
-/** Rows one turn takes in the list: its question, its steps and, once it has arrived, its answer. */
-private val AgentTurn.itemCount: Int get() = 1 + steps.size + if (answer != null) 1 else 0
+/** Rows one turn takes in the list: its question, a blocked card or its steps, and its answer. */
+private val AgentTurn.itemCount: Int get() = 1 + steps.size + listOfNotNull(answer, blocked).size
 
-/** One turn: the question, its step cards in order, then the answer once it has arrived. */
+/** One turn: the question, then a blocked card, or its step cards in order and the answer. */
 private fun LazyListScope.turnItems(
     index: Int,
     turn: AgentTurn,
 ) {
     item(key = "q$index") { Bubble(text = turn.question, isUser = true) }
+    turn.blocked?.let { blocked -> item(key = "b$index") { GuardBlockedCard(blocked) } }
     items(turn.steps, key = { "s$index-${it.call.id}" }) { step -> ToolStepCard(step) }
     turn.answer?.let { answer -> item(key = "a$index") { Bubble(text = answer, isUser = false) } }
 }
@@ -189,6 +202,7 @@ private fun Bubble(
 private fun ProgressRow(progress: AgentProgress) {
     val text =
         when (progress) {
+            AgentProgress.Checking -> stringResource(R.string.agent_checking)
             AgentProgress.Thinking -> stringResource(R.string.agent_thinking)
             is AgentProgress.RunningTool -> stringResource(R.string.agent_running_tool, progress.name)
         }
@@ -202,7 +216,11 @@ private fun ProgressRow(progress: AgentProgress) {
     }
 }
 
-/** A provider failure uses Chat's error messages; the step limit has its own. */
+/**
+ * A provider failure uses Chat's error messages; the step limit has its own. A question the
+ * judge could not check says so, with the judge's error. A blocked question has its card in the
+ * turn instead, so it never reaches here.
+ */
 @Composable
 private fun FailureCard(
     failure: AgentFailure,
@@ -214,6 +232,21 @@ private fun FailureCard(
     when (failure) {
         is AgentFailure.Provider -> {
             AiErrorCard(failure.error, onRetry, onDismiss, modifier)
+        }
+
+        is AgentFailure.GuardUnavailable -> {
+            ErrorCard(
+                message = stringResource(R.string.agent_guard_unavailable),
+                detail = (failure.report.decision as? GuardDecision.CouldNotCheck)?.cause?.text(),
+                canRetry = canRetry,
+                onRetry = onRetry,
+                onDismiss = onDismiss,
+                modifier = modifier,
+            )
+        }
+
+        is AgentFailure.Blocked -> {
+            Unit
         }
 
         is AgentFailure.StepLimitReached -> {

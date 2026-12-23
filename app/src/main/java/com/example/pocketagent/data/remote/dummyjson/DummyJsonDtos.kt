@@ -44,3 +44,36 @@ data class CompanyDto(
     val name: String? = null,
     val title: String? = null,
 )
+
+/** Body of `carts/add`: the user and the products to put in a new cart. */
+@Serializable
+data class AddToCartRequestDto(
+    val userId: Int,
+    val products: List<CartLineRequestDto>,
+)
+
+/** One product to add, by id. */
+@Serializable
+data class CartLineRequestDto(
+    val id: Int,
+    val quantity: Int,
+)
+
+/** The cart `carts/add` returns; thumbnails and discounts are not modelled. */
+@Serializable
+data class CartDto(
+    val id: Int,
+    val userId: Int,
+    val products: List<CartProductDto> = emptyList(),
+    val total: Double = 0.0,
+)
+
+/** One product line of a cart. */
+@Serializable
+data class CartProductDto(
+    val id: Int,
+    val title: String,
+    val price: Double,
+    val quantity: Int,
+    val total: Double,
+)
